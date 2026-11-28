@@ -1,8 +1,8 @@
-//! Domain handlers — store uses real INSERT/UPSERT SQL (RecordingClient until live sqlx).
+//! Domain handlers — store/embed use real INSERT/UPSERT SQL (RecordingClient until live sqlx).
 
 use crate::{
-    embed_plan, object_gc_batch_key, promote::plan_promotion, recall_request_ok,
-    should_skip_object_gc,
+    embed::{embed_items, ActivePin},
+    object_gc_batch_key, promote::plan_promotion, recall_request_ok, should_skip_object_gc,
     store::{store_items, RecordingClient, StoreItem},
     ARCHIVE_TASK, CONSOLIDATE_TASK, OBJECT_GC_TASK, TTL_TASK,
 };
@@ -111,6 +111,8 @@ pub fn handle_store_request(raw: &[u8]) -> Result<(u16, String), String> {
     }
 }
 
+/// embed module boundary — Gateway vector (`embedding[]`) → memory_embeddings UPSERT.
+/// Live Gateway HTTP / Pooler DSN = follow-up (RecordingClient until sqlx).
 pub fn handle_embed_request(raw: &[u8]) -> Result<(u16, String), String> {
     let v = parse(raw)?;
     let tenant = tenant_id(&v);
@@ -120,26 +122,86 @@ pub fn handle_embed_request(raw: &[u8]) -> Result<(u16, String), String> {
             json!({"type":"memory.embedded.error","error":"tenant_id_required"}).to_string(),
         ));
     }
-    let items = v
+    let event_id = req_id(&v);
+    let has_items_key = v.pointer("/payload/items").and_then(|x| x.as_array()).is_some();
+    let mut raw_items = v
         .pointer("/payload/items")
         .and_then(|x| x.as_array())
         .cloned()
         .unwrap_or_default();
-    let plan = embed_plan(&items);
-    Ok((
-        200,
-        json!({
-            "type": "memory.embedded",
-            "id": req_id(&v),
-            "tenant_id": tenant,
-            "payload": {
-                "status": "accepted_stub",
-                "skip_ids": plan.skip_ids,
-                "embed_ids": plan.embed_ids
+    if raw_items.is_empty() && !has_items_key {
+        // single-item envelope (legacy MQT shape)
+        let mut one = v.get("payload").cloned().unwrap_or(json!({}));
+        if let Some(obj) = one.as_object_mut() {
+            if !obj.contains_key("id") && !event_id.is_empty() {
+                obj.insert("id".into(), json!(event_id));
             }
-        })
-        .to_string(),
-    ))
+            if !obj.contains_key("item_id") {
+                if let Some(iid) = v.pointer("/payload/item_id").and_then(|x| x.as_str()) {
+                    obj.insert("item_id".into(), json!(iid));
+                } else if !event_id.is_empty() {
+                    obj.insert("item_id".into(), json!(event_id));
+                }
+            }
+        }
+        // empty payload with no memory_type → treat as empty batch
+        let has_type = one
+            .get("memory_type")
+            .or_else(|| one.get("kind"))
+            .and_then(|x| x.as_str())
+            .map(|s| !s.is_empty())
+            .unwrap_or(false);
+        if has_type {
+            raw_items.push(one);
+        }
+    }
+    let pin = ActivePin::from_env();
+    let mut client = RecordingClient::default();
+    match embed_items(
+        &mut client,
+        tenant,
+        &raw_items,
+        &pin,
+        Some(event_id).filter(|s| !s.is_empty()),
+    ) {
+        Ok(results) => {
+            let all_skip = !results.is_empty()
+                && results.iter().all(|r| {
+                    r.get("status").and_then(|s| s.as_str()) == Some("skipped_short_term")
+                });
+            let status = if all_skip {
+                "skipped_short_term"
+            } else {
+                "accepted"
+            };
+            Ok((
+                200,
+                json!({
+                    "type": "memory.embedded",
+                    "id": event_id,
+                    "tenant_id": tenant,
+                    "payload": {
+                        "status": status,
+                        "model_key": pin.model_key,
+                        "dims": pin.dims,
+                        "count": results.len(),
+                        "items": results
+                    }
+                })
+                .to_string(),
+            ))
+        }
+        Err(e) => Ok((
+            e.status(),
+            json!({
+                "type": "memory.embedded.error",
+                "error": e.code(),
+                "id": event_id,
+                "tenant_id": tenant
+            })
+            .to_string(),
+        )),
+    }
 }
 
 pub fn handle_recall_request(raw: &[u8]) -> Result<(u16, String), String> {

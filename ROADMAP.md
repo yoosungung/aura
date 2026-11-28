@@ -206,7 +206,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 - [x] `memory_capture` Deployment (JetStream · inline pipeline) → `aura.events.memory.capture.done` (`services/memory/DESIGN.md` · `deploy/k8s/memory-capture/` · `check-memory-capture.sh`)
 - [x] embed Deployment (JetStream) **스켈레톤** — **short_term 스킵**; Gateway `POST /v1/embeddings` + dims 가드 (`services/memory/embed/` · `deploy/k8s/memory-embed/` · `check-memory-embed.sh`) · **`memory_embeddings` UPSERT 아님**
 - [x] **capture inline pipeline** — in-process extract→embed→store · store/embed Deployment 퇴역 · 이미지=`aura/memory-capture`·`aura/memory-recall`·`aura/memory-batch` · agent publish · CronJob — [`deploy/docs/memory-capture-inline-pipeline.md`](deploy/docs/memory-capture-inline-pipeline.md) · [`memory-batch-cronjobs.md`](deploy/docs/memory-batch-cronjobs.md)
-- [ ] **임베딩 PG 적재** — Gateway 벡터 → `memory_embeddings` `halfvec(N)` + `model_key` 실 UPSERT/멱등 (현 `embed/handler.js` = `SELECT` stub · **미완**)
+- [x] **임베딩 PG 적재** — Gateway 벡터(`embedding[]`) → `memory_embeddings` `halfvec(N)` + `model_key` 실 UPSERT/멱등 (`services/memory/src/embed.rs` · RecordingClient; live Gateway HTTP/sqlx=후속)
 - [x] **recall RPC Function** 별도 배포: `minReplicas >= 2`, Core queue-group, MQT 없음 (`services/memory/recall/` · `deploy/k8s/memory-recall/` · `check-memory-recall.sh`)
 - [x] recall: short_term=최근순; 나머지 hybrid RRF (+ graph walk M4); iterative_scan + tenant WHERE (`services/memory/recall/` · `check-memory-recall.sh`) — **읽기 경로** (시드 데이터는 픽스처/수동)
 - [x] Agent 주입 계약(프롬프트 슬롯·토큰 예산) — [`deploy/docs/agent-inject-contract.md`](deploy/docs/agent-inject-contract.md) · `check-agent-inject-contract.sh` (패킹 구현=M3)
@@ -486,7 +486,8 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 - [x] **Rust Deployment 바이너리** — `aura-memory-capture` · `aura-memory-recall` · batch 4종 + cron · 이미지 `aura/memory-{capture,recall,batch}:local` · **Node memory/compliance 핸들러 삭제** · **live sqlx/PG 본배선=후속**(wire stub)
 - [x] **compliance-erase / control-resolve Rust** — `aura-compliance-erase` · `aura-control-resolve` · 이미지 `:local` · OpenBao/Pooler live=후속
 - [x] **실 SQL (store)** — `memory_items` INSERT/UPSERT (`store.rs` · GUC+ON CONFLICT · live DSN=후속)
-- [ ] **실 SQL (잔여)** — `memory_embeddings` halfvec · graph write · consolidate soft_close+insert (현 **stub**)
+- [x] **실 SQL (embed)** — `memory_embeddings` halfvec UPSERT (`embed.rs` · GUC+ON CONFLICT `(item_id, model_key)` · live DSN=후속)
+- [ ] **실 SQL (잔여)** — graph write · consolidate soft_close+insert (현 **stub**)
 - [ ] live Pooler/S3 · live `check-memory-*.sh` assert (**후속**)
 
 **Phase 5 (invoke 셸)** — 오케스트레이터만
@@ -509,7 +510,7 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 
 ## 미결정
 
-- **메모리 본구현 잔여(스텁→실 SQL)** — store `memory_items` · embed `memory_embeddings` · graph **write** · consolidate soft_close+insert — 체크는 M1/M2/M4 `- [ ]` (2026-11-28 재표기)
+- **메모리 본구현 잔여(스텁→실 SQL)** — graph **write** · consolidate soft_close+insert — 체크는 M4 `- [ ]` (store/embed UPSERT 완료)
 - ~~활성 임베딩 모델·version·dims(N) 실값~~ — **M1 고정** (`BAAI/bge-m3`/`1`/`1024` · [`deploy/docs/memory-embedding-active.md`](deploy/docs/memory-embedding-active.md))
 - iterative_scan만으로 충분한지 vs T1/T2 승격 — **M1 픽스처 PASS**(공유+iterative_scan 유지; T1/T2=실패·KPI 시에만)
 - 그래프 `per_hop_limit` / `supernode_degree_cap` 운영 튜닝 — **M1 수치 고정**([`deploy/docs/memory-graph-traversal.md`](deploy/docs/memory-graph-traversal.md)) → **M4 부하 후 조정**

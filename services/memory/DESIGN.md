@@ -7,9 +7,9 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 **이 문서 범위:** `svc-memory` **store**/ **embed** **모듈**(capture in-process) + **recall**(sync Deployment) + **consolidate**/ **ttl**/ **archive**/ **object_gc**(**CronJob one-shot** · `aura/memory-batch` · 상시 Deployment 없음).  
 하드코드 런북: [`deploy/docs/memory-control-hardcode.md`](../../deploy/docs/memory-control-hardcode.md) (`erase≠object_gc`).  
 캡처 통합: [`memory-capture-inline-pipeline.md`](../../deploy/docs/memory-capture-inline-pipeline.md).  
-**Non-goals (본 슬라이스):** LLM extract 본문 · 실 `halfvec` UPSERT · recall query 자동 embed · 파드→Ollama/TEI **직접** · live Pooler DSN/sqlx 본배선(RecordingClient 단위 경로만) · live 클러스터 apply 필수(정적 게이트만) · `WITH RECURSIVE`.
+**Non-goals (본 슬라이스):** LLM extract 본문 · recall query 자동 embed · 파드→Ollama/TEI **직접** · live Gateway HTTP/live Pooler DSN/sqlx 본배선(RecordingClient 단위 경로만 · 벡터는 `embedding[]` 주입) · live 클러스터 apply 필수(정적 게이트만) · `WITH RECURSIVE`.
 
-수치·모델 발명 금지 — 생산 임베딩은 이미 `BAAI/bge-m3:1` 핀. store는 `memory_items` INSERT/UPSERT; embed는 Gateway `/v1/embeddings`. 단독 store/embed Deployment **퇴역**.
+수치·모델 발명 금지 — 생산 임베딩은 이미 `BAAI/bge-m3:1` 핀. store는 `memory_items` INSERT/UPSERT; embed는 `memory_embeddings` halfvec UPSERT(+ Gateway 벡터/`embedding[]`). 단독 store/embed Deployment **퇴역**.
 
 ---
 
@@ -45,18 +45,26 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 
 ## Embed 모듈 (Deployment 퇴역)
 
-코드: `services/memory` `embed_plan` / `handle_embed_request` · Gateway embeddings (sqlx 후속).  
+코드: `services/memory/src/embed.rs` · `handle_embed_request` · Gateway 벡터는 `embedding[]`(live HTTP=후속).  
 단독 topic `aura.tasks.memory.embed` / `deploy/k8s/memory-embed` Deployment **제거**.  
 
 | `memory_type` | 동작 |
 |---------------|------|
 | `short_term` | **스킵** — HTTP 2xx `payload.status=skipped_short_term`; PG/`set_config`/INSERT **미시도** (DDL CHECK + 앱 이중 가드) |
-| `episodic` / `long_term` / `semantic` | Gateway `POST /v1/embeddings` → dims 검증 → `withTenantTx` stub · HNSW 의도; BM25는 store `content_tsv` GIN 적격 (`indexes.hnsw/bm25=true`, `via=llm_gateway`) |
+| `episodic` / `long_term` / `semantic` | Gateway 벡터(`embedding[]`) → dims 검증 → `withTenantTx` + `INSERT … ON CONFLICT (item_id, model_key)` halfvec UPSERT; BM25는 store `content_tsv` GIN (`indexes.hnsw/bm25=true`, `via=llm_gateway`) |
 | 기타 | 400 `memory_type_not_embeddable` |
 
-활성 핀(기본=env 또는 M1 고정): `AURA_EMBEDDING_MODEL` / `VERSION` / `DIMS` → `model_key=model:version`.  
-Gateway: `AURA_LLM_GATEWAY_URL`(기본 `http://aura-llm-gateway.aura.svc.cluster.local:8080`)만. 벡터 길이 ≠ dims → 400 `embedding_dims_mismatch`. Gateway 실패 → 502 `embed_provider_error`.  
-입력: §8 + `payload.memory_type` · `payload.item_id` · (선택) `content`. 성공 본문 `type: memory.embedded` · `payload.status=accepted`.
+| 항목 | 규칙 |
+|------|------|
+| GUC | `with_tenant_tx` → `set_config('app.tenant_id', $1, true)` 만 |
+| 쓰기 | `INSERT INTO memory_embeddings … ON CONFLICT (item_id, model_key) DO UPDATE` · `$8::halfvec` |
+| 핀 | `AURA_EMBEDDING_MODEL`/`VERSION`/`DIMS` → `model_key=model:version` (기본 `BAAI/bge-m3:1` · 1024) |
+| 멱등 | 동일 `(item_id, model_key)` 재배달 → UPSERT (row 폭증 없음) |
+| 클라이언트 | 단위=`RecordingClient` · live Pooler/sqlx·Gateway HTTP=후속 |
+| 금지 | stub `SELECT` 쓰기 경로 · `short_term` INSERT · capture 파일 내 SQL |
+
+활성 핀·dims 불일치 → 400 `embedding_dims_mismatch`.  
+입력: §8 + `payload.memory_type` · `payload.item_id` · `embedding[]`. 성공 본문 `type: memory.embedded` · `payload.status=accepted`.
 
 ---
 

@@ -82,6 +82,14 @@ impl PgClient for RecordingClient {
                 "has_tsv": true
             })]);
         }
+        if sql.contains("INSERT INTO memory_embeddings") {
+            return Ok(vec![json!({
+                "id": "00000000-0000-0000-0000-000000000001",
+                "item_id": params.first().cloned().unwrap_or(Value::Null),
+                "model_key": params.get(5).cloned().unwrap_or(Value::Null),
+                "dims": params.get(6).cloned().unwrap_or(Value::Null)
+            })]);
+        }
         Ok(vec![])
     }
 }
