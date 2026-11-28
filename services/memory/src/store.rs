@@ -76,10 +76,58 @@ pub struct RecordingClient {
 impl PgClient for RecordingClient {
     fn query(&mut self, sql: &str, params: &[Value]) -> Result<Vec<Value>, StoreError> {
         self.calls.push((sql.to_string(), params.to_vec()));
-        if sql.contains("INSERT INTO memory_items") {
+        if sql.contains("FROM memory_items")
+            && sql.contains("valid_until IS NULL")
+            && sql.contains("SELECT")
+        {
             return Ok(vec![json!({
                 "id": params.first().cloned().unwrap_or(Value::Null),
-                "has_tsv": true
+                "tenant_id": Value::Null,
+                "memory_type": params.get(1).cloned().unwrap_or(Value::Null),
+                "content": "source-content",
+                "metadata": {},
+                "session_id": Value::Null,
+                "principal_id": Value::Null,
+                "agent_id": Value::Null,
+                "run_id": Value::Null,
+                "source_event_id": Value::Null,
+                "confidence": Value::Null,
+                "created_at": params.get(2).cloned().unwrap_or(Value::Null)
+            })]);
+        }
+        if sql.contains("UPDATE memory_items") && sql.contains("valid_until = now()") {
+            return Ok(vec![json!({
+                "id": params.first().cloned().unwrap_or(Value::Null),
+                "memory_type": params.get(1).cloned().unwrap_or(Value::Null),
+                "created_at": params.get(2).cloned().unwrap_or(Value::Null),
+                "valid_until": "2026-11-28T12:00:00.000Z"
+            })]);
+        }
+        if sql.contains("INSERT INTO memory_items") {
+            // store UPSERT passes id as $1; promote INSERT omits id (tenant is $1).
+            let id = if sql.contains("supersedes_id") {
+                json!("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+            } else {
+                params.first().cloned().unwrap_or(Value::Null)
+            };
+            return Ok(vec![json!({
+                "id": id,
+                "has_tsv": true,
+                "memory_type": if sql.contains("supersedes_id") {
+                    params.get(1).cloned().unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                },
+                "created_at": if sql.contains("supersedes_id") {
+                    params.get(11).cloned().unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                },
+                "supersedes_id": if sql.contains("supersedes_id") {
+                    params.get(9).cloned().unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                }
             })]);
         }
         if sql.contains("INSERT INTO memory_embeddings") {

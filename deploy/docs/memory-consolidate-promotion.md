@@ -5,7 +5,8 @@
 코드: [`services/memory/src/promote.rs`](../../services/memory/src/promote.rs).
 
 **이 문서 범위:** 허용 전이·사유·물리 연산(soft_close+INSERT)·유사도 단독 금지 수치/규칙을 **고정**.  
-**Non-goals:** LLM extract 본문 · graph node/edge 쓰기 · TTL/archive · 실 `memory_items` UPSERT 본문(동일 헬퍼 위 후속).
+코드 쓰기: `promote_once` → `SOFT_CLOSE_SQL` + `INSERT_PROMOTED_SQL` (`withTenantTx` · RecordingClient; live sqlx=후속).  
+**Non-goals:** LLM extract 본문 · graph node/edge 쓰기 · TTL/archive · live Pooler DSN.
 
 수치·전이 출처: ARCHITECTURE §5. 운영 튜닝은 결정 로그 1행 + 이 문서·§5를 **같이** 고친다.
 
@@ -50,9 +51,10 @@
 
 | 단계 | op | 의미 |
 |------|-----|------|
-| 1 | `soft_close` | 원본 `(id, from_type, created_at)`에 `valid_until=now()` |
-| 2 | `insert_promoted` | 새 행 `to_type` INSERT · `supersedes_id` = 원본 `id` |
+| 1 | `soft_close` | 원본 `(id, from_type, created_at)`에 `valid_until=now()` (`SOFT_CLOSE_SQL`) |
+| 2 | `insert_promoted` | 새 행 `to_type` INSERT · `supersedes_id` = 원본 `id` (`INSERT_PROMOTED_SQL` · id=`gen_random_uuid`) |
 
+한 트랜잭션: LOAD source → soft_close → insert_promoted. in-place `UPDATE memory_type` **금지**.  
 쓰기 소유: `svc-memory` consolidate만 (§1 #5).
 
 ---
@@ -71,4 +73,4 @@
 
 - §5 승격 요약 · §3.2 task 표 · §6.1 쓰기 소유
 - 정적 게이트: `bash deploy/scripts/check-memory-consolidate.sh`
-- tests: `cargo test -p aura-memory --lib promote`
+- tests: `cargo test -p aura-memory --lib promote` · `promote_once` RecordingClient
