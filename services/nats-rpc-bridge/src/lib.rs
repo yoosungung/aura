@@ -15,6 +15,10 @@ pub const QUEUE_GROUP: &str = "aura-rpc-bridge";
 pub const DEFAULT_FETCH_TIMEOUT_MS: u64 = 25_000;
 pub const DEFAULT_MAX_INFLIGHT: usize = 64;
 pub const DEFAULT_ROUTER_URL: &str = "http://router-internal.fission.svc:8889";
+pub const DEFAULT_CONTROL_RESOLVE_URL: &str =
+    "http://aura-control-resolve.aura.svc.cluster.local:8080/rpc";
+pub const DEFAULT_MEMORY_RECALL_URL: &str =
+    "http://aura-memory-recall.aura.svc.cluster.local:8080/rpc";
 
 const MCP_CUSTOM_PREFIX: &str = "aura-mcp-invoke-rpc-";
 
@@ -106,6 +110,21 @@ pub fn router_base(router_url: Option<&str>) -> String {
     raw.trim_end_matches('/').to_string()
 }
 
+/// recall/resolve → Deployment Service HTTP; mcp.tool → Fission Router (None).
+pub fn service_url_for_subject(subject: &str) -> Option<String> {
+    match subject {
+        "aura.rpc.control.resolve" => Some(
+            std::env::var("CONTROL_RESOLVE_URL")
+                .unwrap_or_else(|_| DEFAULT_CONTROL_RESOLVE_URL.to_string()),
+        ),
+        "aura.rpc.memory.recall" => Some(
+            std::env::var("MEMORY_RECALL_URL")
+                .unwrap_or_else(|_| DEFAULT_MEMORY_RECALL_URL.to_string()),
+        ),
+        _ => None,
+    }
+}
+
 /// Semaphore-style in-flight gate (Node createInflightGate parity).
 #[derive(Debug)]
 pub struct InflightGate {
@@ -175,6 +194,27 @@ pub struct InvokeResult {
     pub body: String,
 }
 
+pub async fn invoke_http(
+    url: &str,
+    payload: &str,
+    fetch_timeout_ms: u64,
+    client: &reqwest::Client,
+) -> Result<InvokeResult, String> {
+    let timeout = Duration::from_millis(fetch_timeout_ms.max(1));
+    let res = client
+        .post(url)
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json")
+        .timeout(timeout)
+        .body(payload.to_string())
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = res.status().as_u16();
+    let body = res.text().await.map_err(|e| e.to_string())?;
+    Ok(InvokeResult { status, body })
+}
+
 pub async fn invoke_fission(
     function_name: &str,
     payload: &str,
@@ -187,19 +227,22 @@ pub async fn invoke_fission(
         router_base(router_url),
         function_name
     );
-    let timeout = Duration::from_millis(fetch_timeout_ms.max(1));
-    let res = client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json")
-        .timeout(timeout)
-        .body(payload.to_string())
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = res.status().as_u16();
-    let body = res.text().await.map_err(|e| e.to_string())?;
-    Ok(InvokeResult { status, body })
+    invoke_http(&url, payload, fetch_timeout_ms, client).await
+}
+
+/// Route by subject: Service HTTP for recall/resolve, else Fission function name.
+pub async fn invoke_rpc_target(
+    subject: &str,
+    function_name: &str,
+    payload: &str,
+    router_url: Option<&str>,
+    fetch_timeout_ms: u64,
+    client: &reqwest::Client,
+) -> Result<InvokeResult, String> {
+    if let Some(url) = service_url_for_subject(subject) {
+        return invoke_http(&url, payload, fetch_timeout_ms, client).await;
+    }
+    invoke_fission(function_name, payload, router_url, fetch_timeout_ms, client).await
 }
 
 #[derive(Debug)]
@@ -307,8 +350,10 @@ async fn dispatch_one(
         |fn_name, payload| {
             let http = http.clone();
             let router = router.clone();
+            let subject = subject.clone();
             async move {
-                invoke_fission(
+                invoke_rpc_target(
+                    &subject,
                     &fn_name,
                     &payload,
                     Some(&router),
@@ -376,6 +421,15 @@ pub async fn run_bridge(
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex as StdMutex};
+
+    #[test]
+    fn service_url_for_resolve_and_recall_not_mcp() {
+        let resolve = service_url_for_subject("aura.rpc.control.resolve").unwrap();
+        assert!(resolve.contains("aura-control-resolve"));
+        let recall = service_url_for_subject("aura.rpc.memory.recall").unwrap();
+        assert!(recall.contains("aura-memory-recall"));
+        assert!(service_url_for_subject("aura.rpc.mcp.tool").is_none());
+    }
 
     #[test]
     fn mapping_parity_with_node() {

@@ -294,12 +294,36 @@ module.exports = async function (context) {
   };
 
   if (!deps.resolve) {
-    deps.resolve = async (r) => ({
-      type: 'control.resolve.done',
-      cfg: {},
-      secrets_ref: null,
-      source: { name: r.name, version: r.version },
-    });
+    const natsUrl =
+      process.env.NATS_URL || 'nats://nats.aura.svc.cluster.local:4222';
+    try {
+      // Lazy NATS RR → aura.rpc.control.resolve (same as agent_invoke).
+      if (!global.__auraMcpNatsResolve) {
+        // eslint-disable-next-line global-require
+        const { connect, StringCodec } = require('nats');
+        global.__auraMcpNatsResolve = (async () => {
+          const nc = await connect({ servers: natsUrl });
+          const sc = StringCodec();
+          return async (payload) => {
+            const msg = await nc.request(
+              'aura.rpc.control.resolve',
+              sc.encode(JSON.stringify(payload || {})),
+              { timeout: 5000 },
+            );
+            return JSON.parse(sc.decode(msg.data));
+          };
+        })();
+      }
+      const ready = global.__auraMcpNatsResolve;
+      deps.resolve = async (r) => (await ready)(r);
+    } catch (_) {
+      deps.resolve = async (r) => ({
+        type: 'control.resolve.done',
+        cfg: {},
+        secrets_ref: null,
+        source: { name: r.name, version: r.version },
+      });
+    }
   }
 
   if (isRpcContext(context)) {

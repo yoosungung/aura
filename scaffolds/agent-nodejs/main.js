@@ -43,6 +43,10 @@ function factory(cfg, secrets_ref) {
 
       let toolResult = null;
       const toolReq = input.tool;
+      const publish =
+        typeof frame.publishStream === 'function' ? frame.publishStream : null;
+      const runId = frame.run_id;
+      const doStream = frame.stream !== false && publish && runId;
       if (toolReq) {
         const spec = matchTool(tools, toolReq);
         if (!spec) {
@@ -56,19 +60,43 @@ function factory(cfg, secrets_ref) {
         if (typeof mcpTool !== 'function') {
           return { ok: false, error: 'mcp_tool_required', tools };
         }
+        const callServer = toolReq.server || spec.server;
+        const callVersion = toolReq.version || spec.version;
+        if (doStream) {
+          await publish(runId, {
+            type: 'tool.started',
+            tool: spec.name,
+            server: callServer,
+          });
+        }
         toolResult = await mcpTool({
           action: 'call',
-          server: toolReq.server || spec.server,
-          version: toolReq.version || spec.version,
+          server: callServer,
+          version: callVersion,
           tool: spec.name,
+          runtime: toolReq.runtime || spec.runtime || undefined,
           arguments: toolReq.arguments || toolReq.input || {},
+          principal: frame.principal,
         });
+        if (doStream) {
+          await publish(runId, {
+            type: 'tool.finished',
+            tool: spec.name,
+            server: callServer,
+            ok: !(toolResult && toolResult.ok === false),
+          });
+        }
+      }
+
+      const text = message ? `ack:${message}` : 'ack';
+      if (doStream && text) {
+        await publish(runId, { type: 'token', text });
       }
 
       return {
         ok: true,
         tag,
-        text: message ? `ack:${message}` : 'ack',
+        text,
         system,
         tools,
         toolResult,

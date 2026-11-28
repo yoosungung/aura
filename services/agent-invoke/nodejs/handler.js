@@ -323,6 +323,32 @@ async function invokeOnce(task, deps) {
     resumeState = await checkpoints.loadLatest(tenantId, task.run_id);
   }
 
+  // Inject principal + resolve MCP runtime so task-bridge routes nodejs/python correctly.
+  const mcpToolBound =
+    typeof mcpTool === 'function'
+      ? async (req) => {
+          const r = { ...(req || {}) };
+          if (!r.principal) r.principal = task.principal;
+          if (!r.runtime && r.server) {
+            try {
+              const rs = await resolve({
+                tenant_id: tenantId,
+                kind: 'mcp',
+                name: r.server,
+                version: r.version || '1',
+                principal: task.principal,
+              });
+              if (rs && typeof rs.runtime === 'string' && rs.runtime) {
+                r.runtime = rs.runtime;
+              }
+            } catch (_) {
+              /* keep default runtime */
+            }
+          }
+          return mcpTool(r);
+        }
+      : mcpTool;
+
   let turnOut;
   try {
     turnOut = await turnFn({
@@ -342,7 +368,7 @@ async function invokeOnce(task, deps) {
       memoryText,
       stream,
       publishStream,
-      mcpTool,
+      mcpTool: mcpToolBound,
       resumeState,
       llmGatewayBaseUrl: d.llmGatewayBaseUrl || process.env.AURA_LLM_GATEWAY_URL,
       llmTransport: d.llmTransport,
@@ -377,6 +403,33 @@ async function invokeOnce(task, deps) {
       },
       content_ref: null,
     });
+  }
+
+  // Bundle scaffolds that return toolResult without streaming frames still need MCP visibility on SSE.
+  if (stream && turnOut && turnOut.toolResult != null) {
+    const tr = turnOut.toolResult;
+    const toolName =
+      (task.input && task.input.tool && (task.input.tool.name || task.input.tool.tool)) ||
+      (tr && tr.tool) ||
+      'tool';
+    const server =
+      (task.input && task.input.tool && task.input.tool.server) ||
+      (tr && tr.server) ||
+      null;
+    await publishStream(task.run_id, {
+      type: 'tool.started',
+      tool: toolName,
+      server,
+    });
+    await publishStream(task.run_id, {
+      type: 'tool.finished',
+      tool: toolName,
+      server,
+      ok: !(tr && tr.ok === false),
+    });
+  }
+  if (stream && turnOut && turnOut.text) {
+    await publishStream(task.run_id, { type: 'token', text: turnOut.text });
   }
 
   if (stream) {
@@ -452,12 +505,31 @@ module.exports = async function (context) {
     publishCapture: context && context.publishCapture,
   };
 
-  if (!deps.publishCapture && process.env.NATS_URL) {
+  // Live NATS (Function CRD has no env field; default lab URL).
+  {
+    const natsUrl =
+      process.env.NATS_URL || 'nats://nats.aura.svc.cluster.local:4222';
     try {
-      const { createCapturePublisher } = require('./nats-deps');
-      deps.publishCapture = createCapturePublisher({
-        servers: process.env.NATS_URL,
-      });
+      const { createNatsDeps, createCapturePublisher } = require('./nats-deps');
+      if (!deps.resolve || !deps.mcpTool || !deps.publishStream || !deps.recall) {
+        if (!global.__auraNatsDepsPromise) {
+          global.__auraNatsDepsPromise = createNatsDeps({ servers: natsUrl });
+        }
+        const natsReady = global.__auraNatsDepsPromise;
+        const wrap =
+          (key) =>
+          async (...args) => {
+            const n = await natsReady;
+            return n[key](...args);
+          };
+        if (!deps.resolve) deps.resolve = wrap('resolve');
+        if (!deps.recall) deps.recall = wrap('recall');
+        if (!deps.mcpTool) deps.mcpTool = wrap('mcpTool');
+        if (!deps.publishStream) deps.publishStream = wrap('publishStream');
+      }
+      if (!deps.publishCapture) {
+        deps.publishCapture = createCapturePublisher({ servers: natsUrl });
+      }
     } catch (_) {
       /* optional until NATS packaged in Function image */
     }

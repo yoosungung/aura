@@ -178,7 +178,7 @@ pub trait PoolerLookup {
 
 #[derive(Default)]
 pub struct StubPooler {
-    source: Option<Value>,
+    sources: Vec<Value>,
     user: Option<Value>,
     last_guc_local: Cell<Option<bool>>,
 }
@@ -190,7 +190,15 @@ impl StubPooler {
 
     pub fn with_source(source: Value) -> Self {
         Self {
-            source: Some(source),
+            sources: vec![source],
+            user: None,
+            last_guc_local: Cell::new(None),
+        }
+    }
+
+    pub fn with_sources(sources: Vec<Value>) -> Self {
+        Self {
+            sources,
             user: None,
             last_guc_local: Cell::new(None),
         }
@@ -199,6 +207,12 @@ impl StubPooler {
     pub fn last_guc_is_local(&self) -> Option<bool> {
         self.last_guc_local.get()
     }
+}
+
+fn source_matches(src: &Value, kind: &str, name: &str, version: &str) -> bool {
+    src.get("kind").and_then(|v| v.as_str()) == Some(kind)
+        && src.get("name").and_then(|v| v.as_str()) == Some(name)
+        && src.get("version").and_then(|v| v.as_str()) == Some(version)
 }
 
 impl PoolerLookup for StubPooler {
@@ -216,11 +230,25 @@ impl PoolerLookup for StubPooler {
     fn lookup_source(
         &self,
         _tenant_id: &str,
-        _kind: &str,
-        _name: &str,
-        _version: &str,
+        kind: &str,
+        name: &str,
+        version: &str,
     ) -> Result<Option<Value>, String> {
-        Ok(self.source.clone())
+        if self.sources.is_empty() {
+            return Ok(None);
+        }
+        if let Some(hit) = self
+            .sources
+            .iter()
+            .find(|s| source_matches(s, kind, name, version))
+        {
+            return Ok(Some(hit.clone()));
+        }
+        // Single-source lab stub: ignore kind/name/version (legacy).
+        if self.sources.len() == 1 {
+            return Ok(Some(self.sources[0].clone()));
+        }
+        Ok(None)
     }
 
     fn lookup_user(

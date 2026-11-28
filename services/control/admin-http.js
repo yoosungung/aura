@@ -121,20 +121,7 @@ function createAdminHandlers(opts = {}) {
       );
     }
 
-    const kindName = path.match(/^\/v1\/sources\/([^/]+)\/([^/]+)$/);
-    if (method === 'GET' && kindName) {
-      return listSourceVersions(client, tenantId, decodeURIComponent(kindName[1]), decodeURIComponent(kindName[2]));
-    }
-
-    const activate = path.match(/^\/v1\/sources\/([^/]+)\/activate$/);
-    if (method === 'POST' && activate) {
-      return activateSource(client, objectStore, tenantId, actor, activate[1]);
-    }
-    const retire = path.match(/^\/v1\/sources\/([^/]+)\/retire$/);
-    if (method === 'POST' && retire) {
-      return retireSource(client, tenantId, actor, retire[1], req.body || {});
-    }
-
+    // Overlays before /:kind/:name — otherwise GET .../:uuid/overlays is stolen as versions list.
     const overlaysList = path.match(/^\/v1\/sources\/([^/]+)\/overlays$/);
     if (method === 'GET' && overlaysList) {
       return listOverlays(client, tenantId, overlaysList[1]);
@@ -149,6 +136,20 @@ function createAdminHandlers(opts = {}) {
       if (method === 'DELETE') {
         return deleteOverlay(client, tenantId, actor, sourceId, principalId, req.body || req.query || {});
       }
+    }
+
+    const kindName = path.match(/^\/v1\/sources\/([^/]+)\/([^/]+)$/);
+    if (method === 'GET' && kindName) {
+      return listSourceVersions(client, tenantId, decodeURIComponent(kindName[1]), decodeURIComponent(kindName[2]));
+    }
+
+    const activate = path.match(/^\/v1\/sources\/([^/]+)\/activate$/);
+    if (method === 'POST' && activate) {
+      return activateSource(client, objectStore, tenantId, actor, activate[1]);
+    }
+    const retire = path.match(/^\/v1\/sources\/([^/]+)\/retire$/);
+    if (method === 'POST' && retire) {
+      return retireSource(client, tenantId, actor, retire[1], req.body || {});
     }
 
     return { status: 404, body: { error: 'not_found' } };

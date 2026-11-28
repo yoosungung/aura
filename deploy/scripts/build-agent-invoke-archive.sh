@@ -20,14 +20,33 @@ cp "$ROOT/services/object-store/bundle-zip.js" "$STAGE/"
 cp "$SRC/package.json" "$STAGE/"
 # LLM egress client (relative require path rewritten in llm-gateway-model for archive: ./llm-gateway-client.js)
 cp "$ROOT/services/llm-gateway/clients/client.js" "$STAGE/llm-gateway-client.js"
+# Fission node-env entry (parity with mcp archive)
+cat >"$STAGE/index.js" <<'JS'
+'use strict';
+module.exports = require('./handler');
+JS
+python3 - "$STAGE/package.json" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+data = json.loads(p.read_text()) if p.exists() else {}
+data["main"] = "index.js"
+data["private"] = True
+p.write_text(json.dumps(data, indent=2) + "\n")
+PY
 
 (
   cd "$STAGE"
   # Opt-in: BUILD_INSTALL_DEPS=1 npm install into zip (large). Default = sources only.
+  INCLUDE_NM=0
   if [[ "${BUILD_INSTALL_DEPS:-0}" == "1" ]] && [[ -f package.json ]] && command -v npm >/dev/null 2>&1; then
-    npm install --omit=dev --no-audit --no-fund >/dev/null 2>&1 || true
+    npm install --omit=dev --no-audit --no-fund
+    INCLUDE_NM=1
   fi
   rm -f "$OUT"
-  zip -qr "$OUT" . -x 'node_modules/*'
+  if [[ "$INCLUDE_NM" == "1" ]]; then
+    zip -qr "$OUT" .
+  else
+    zip -qr "$OUT" . -x 'node_modules/*'
+  fi
 )
 echo "OK: wrote $OUT ($(wc -c <"$OUT") bytes)"

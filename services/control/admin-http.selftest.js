@@ -457,6 +457,24 @@ async function main() {
   });
   assert.strictEqual(overlay.status, 200);
 
+  // Must not be stolen by GET /v1/sources/:kind/:name (kind=uuid, name=overlays).
+  const overlayList = await dispatch({
+    ...auth,
+    method: 'GET',
+    path: `/v1/sources/${sourceId}/overlays`,
+  });
+  assert.strictEqual(overlayList.status, 200);
+  assert.ok(Array.isArray(overlayList.body.overlays), 'GET overlays must return {overlays:[]}');
+  assert.ok(
+    overlayList.body.overlays.some((r) => r.principal_id === 'user-1'),
+    'listed overlay must include upserted principal'
+  );
+  assert.strictEqual(
+    overlayList.body.sources,
+    undefined,
+    'must not return listSourceVersions shape {sources}'
+  );
+
   const plaintext = await dispatch({
     ...auth,
     method: 'PUT',

@@ -1,14 +1,15 @@
 #!/usr/bin/env sh
-# In-cluster probe: Gateway invoke + SSE authorize + 403/404.
+# In-cluster probe: Gateway invoke → live SSE (tool frames + response) + 403/404.
 # Env: GATEWAY_BASE AURA_TENANT_ID AURA_PRINCIPAL_ID AURA_PRINCIPAL_OTHER
+#      AURA_SMOKE_AGENT AURA_SMOKE_AGENT_VERSION
 set -eu
 
 GATEWAY_BASE="${GATEWAY_BASE:-http://aura-gateway.aura.svc.cluster.local:8080}"
-TENANT="${AURA_TENANT_ID:-11111111-1111-1111-1111-111111111111}"
+TENANT="${AURA_TENANT_ID:-11111111-1111-4111-8111-111111111111}"
 PRINCIPAL="${AURA_PRINCIPAL_ID:-smoke-principal-a}"
 OTHER="${AURA_PRINCIPAL_OTHER:-smoke-principal-b}"
-AGENT="${AURA_SMOKE_AGENT:-demo}"
-VERSION="${AURA_SMOKE_AGENT_VERSION:-1.0.0}"
+AGENT="${AURA_SMOKE_AGENT:-research-agent}"
+VERSION="${AURA_SMOKE_AGENT_VERSION:-1-nodejs}"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -19,13 +20,13 @@ hz=$(curl -sS -o /tmp/gw-hz.txt -w '%{http_code}' "$GATEWAY_BASE/healthz" || tru
 [ "$hz" = "200" ] || fail "healthz want 200 got $hz"
 echo "OK_HEALTHZ"
 
-echo "== POST /v1/agent/invoke =="
+echo "== POST /v1/agent/invoke (force weather MCP) =="
 inv_code=$(curl -sS -o /tmp/gw-inv.json -w '%{http_code}' \
   -X POST "$GATEWAY_BASE/v1/agent/invoke" \
   -H "content-type: application/json" \
   -H "X-Aura-Tenant-Id: $TENANT" \
   -H "X-Aura-Principal-Id: $PRINCIPAL" \
-  -d "{\"agent\":\"$AGENT\",\"version\":\"$VERSION\",\"input\":{\"text\":\"smoke-e2e\"},\"session_id\":\"smoke-session\",\"stream\":true}" \
+  -d "{\"agent\":\"$AGENT\",\"version\":\"$VERSION\",\"input\":{\"text\":\"smoke-e2e-weather\",\"tool\":{\"name\":\"weather\",\"server\":\"weather\",\"version\":\"1\",\"runtime\":\"python\",\"arguments\":{\"latitude\":37.57,\"longitude\":126.98}}},\"session_id\":\"smoke-session\",\"stream\":true}" \
   || true)
 echo "INVOKE_HTTP=$inv_code"
 cat /tmp/gw-inv.json
@@ -41,23 +42,29 @@ subj=$(sed -n 's/.*"stream_subject"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' 
 [ "$subj" = "aura.stream.$run_id" ] || fail "stream_subject want aura.stream.$run_id got ${subj:-empty}"
 echo "OK_STREAM_SUBJECT"
 
-echo "== GET /v1/runs/:run_id/events (owner) =="
-ev_code=$(curl -sS -o /tmp/gw-ev.json -w '%{http_code}' \
+echo "== GET /v1/runs/:run_id/events SSE (owner · MCP+response) =="
+# Live SSE: collect until run.completed or timeout.
+rm -f /tmp/gw-sse.txt
+curl -sS -N --max-time 90 \
   "$GATEWAY_BASE/v1/runs/$run_id/events" \
   -H "X-Aura-Tenant-Id: $TENANT" \
   -H "X-Aura-Principal-Id: $PRINCIPAL" \
-  || true)
-echo "EVENTS_HTTP=$ev_code"
-cat /tmp/gw-ev.json
+  -H "Accept: text/event-stream" \
+  > /tmp/gw-sse.txt || true
+echo "--- SSE body ---"
+cat /tmp/gw-sse.txt
 echo
-[ "$ev_code" = "200" ] || fail "events owner want 200 got $ev_code"
-grep -q 'text/event-stream' /tmp/gw-ev.json || fail "events body must mention text/event-stream"
-echo "OK_EVENTS_OWNER"
-
-# Live SSE frame pump is authorize-only until canary; do not require token frames.
-if grep -q 'stream_pump_deferred_to_canary' /tmp/gw-ev.json; then
-  echo "SOFT_SKIP_SSE_PUMP"
+grep -q 'tool.started' /tmp/gw-sse.txt || fail "SSE missing tool.started (MCP call)"
+grep -q 'tool.finished' /tmp/gw-sse.txt || fail "SSE missing tool.finished (MCP result)"
+grep -q 'weather' /tmp/gw-sse.txt || fail "SSE missing weather tool marker"
+grep -q 'run.completed\|run.started' /tmp/gw-sse.txt || fail "SSE missing run lifecycle frame"
+grep -q 'ack:smoke-e2e-weather\|"type":"token"' /tmp/gw-sse.txt || fail "SSE missing agent response token/ack"
+# Must not be authorize-only soft-skip JSON.
+if grep -q 'stream_pump_deferred_to_canary' /tmp/gw-sse.txt; then
+  fail "SSE still authorize-only (stream_pump_deferred) — live pump required"
 fi
+echo "OK_EVENTS_OWNER"
+echo "OK_SSE_MCP_AND_RESPONSE"
 
 echo "== GET events (other principal) =="
 forbid_code=$(curl -sS -o /tmp/gw-forbid.json -w '%{http_code}' \

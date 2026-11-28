@@ -6,12 +6,14 @@ const DEFAULT_TOOLS = Object.freeze([
     server: 'naver-search',
     version: '1',
     name: 'naver_search',
+    runtime: 'nodejs',
     description: 'Naver Search MCP (secrets_ref / Client Id·Secret)',
   }),
   Object.freeze({
     server: 'weather',
     version: '1',
     name: 'weather',
+    runtime: 'python',
     description: 'Open-Meteo weather MCP (no API key)',
   }),
 ]);

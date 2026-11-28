@@ -22,7 +22,6 @@ echo "== 0/2 static (doc + scripts + contract markers) =="
 [[ -f "$INNER" ]] || fail "missing $INNER"
 grep -q 'aura-gateway.aura.svc.cluster.local:8080' "$DOC" || fail "doc must pin in-cluster Gateway DNS"
 grep -Eqi 'port-forward 금지|port-forward.*금지' "$DOC" || fail "doc must forbid port-forward"
-grep -q 'SOFT_SKIP_SSE_PUMP\|soft-skip\|stream_pump_deferred' "$DOC" || fail "doc must note SSE pump soft-skip"
 grep -q '/v1/agent/invoke' "$DOC" || fail "doc must name invoke path"
 grep -q '403' "$DOC" || fail "doc must name 403"
 grep -q 'Non-goals' "$DOC" || fail "doc must state Non-goals"
@@ -30,7 +29,7 @@ grep -q 'admin-ui Chat' "$DOC" || fail "doc Non-goals must exclude admin-ui Chat
 grep -q 'GATEWAY_BASE' "$INNER" || fail "inner must honor GATEWAY_BASE"
 grep -q 'OK_INVOKE_202' "$INNER" || fail "inner must emit OK_INVOKE_202"
 grep -q 'OK_EVENTS_403' "$INNER" || fail "inner must emit OK_EVENTS_403"
-grep -q 'SOFT_SKIP_SSE_PUMP' "$INNER" || fail "inner must soft-skip SSE pump"
+grep -q 'OK_SSE_MCP_AND_RESPONSE\|tool.started' "$INNER" || fail "inner must assert MCP tool frames"
 ok "doc + inner contract markers"
 
 if [[ "${SMOKE_GATEWAY_AGENT_INVOKE_STATIC:-}" == "1" ]]; then
@@ -70,17 +69,21 @@ kubectl -n "$NS" cp "$INNER" "$POD:/tmp/smoke-gateway-agent-invoke-inner.sh"
 echo "== 2/2 in-cluster invoke + authorize =="
 OUT=$(kubectl -n "$NS" exec "$POD" -- \
   env GATEWAY_BASE="$GATEWAY_BASE" \
-      AURA_TENANT_ID="${AURA_TENANT_ID:-11111111-1111-1111-1111-111111111111}" \
+      AURA_TENANT_ID="${AURA_TENANT_ID:-11111111-1111-4111-8111-111111111111}" \
       AURA_PRINCIPAL_ID="${AURA_PRINCIPAL_ID:-smoke-principal-a}" \
       AURA_PRINCIPAL_OTHER="${AURA_PRINCIPAL_OTHER:-smoke-principal-b}" \
+      AURA_SMOKE_AGENT="${AURA_SMOKE_AGENT:-research-agent}" \
+      AURA_SMOKE_AGENT_VERSION="${AURA_SMOKE_AGENT_VERSION:-1-nodejs}" \
   sh /tmp/smoke-gateway-agent-invoke-inner.sh)
 printf '%s\n' "$OUT"
 
 echo "$OUT" | grep -q OK_INVOKE_202 || fail "missing OK_INVOKE_202"
 echo "$OUT" | grep -q OK_EVENTS_OWNER || fail "missing OK_EVENTS_OWNER"
+echo "$OUT" | grep -q OK_SSE_MCP_AND_RESPONSE || fail "missing OK_SSE_MCP_AND_RESPONSE"
 echo "$OUT" | grep -q OK_EVENTS_403 || fail "missing OK_EVENTS_403"
 echo "$OUT" | grep -q OK_EVENTS_404 || fail "missing OK_EVENTS_404"
 echo "$OUT" | grep -q INNER_PASS || fail "missing INNER_PASS"
+echo "$OUT" | grep -q stream_pump_deferred_to_canary && fail "live SSE required — soft-skip not allowed"
 
 run_id=$(echo "$OUT" | sed -n 's/^RUN_ID=//p' | head -1)
 [[ -n "$run_id" ]] || fail "missing RUN_ID"
@@ -96,9 +99,6 @@ if u.version != 7:
 print(f"OK_UUIDV7={rid}")
 PY
 
-if echo "$OUT" | grep -q SOFT_SKIP_SSE_PUMP; then
-  ok "SSE frame pump deferred (authorize-only) — soft-skip"
-fi
-
+ok "SSE MCP tool frames + agent response verified"
 echo
 echo "smoke-gateway-agent-invoke: PASS"

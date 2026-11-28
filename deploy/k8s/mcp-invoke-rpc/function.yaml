@@ -15,6 +15,7 @@ spec:
     name: aura-nodejs-sync
     namespace: default
   package:
+    functionName: index
     packageref:
       name: aura-mcp-invoke-rpc
       namespace: default

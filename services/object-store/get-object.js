@@ -51,13 +51,39 @@ function encodeKey(key) {
     .join('/');
 }
 
+const FISSION_SECRET = '/secrets/default/aura-object-store-creds';
+const FISSION_CONFIG = '/configs/default/aura-s3';
+
+function readFileTrim(p) {
+  try {
+    // eslint-disable-next-line global-require
+    return require('fs').readFileSync(p, 'utf8').trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+function envOrFission(env, key, fissionPath) {
+  const v = env && env[key];
+  if (v) return String(v);
+  return readFileTrim(fissionPath);
+}
+
 function creds(opts) {
   const env = (opts && opts.env) || process.env;
   return {
-    endpoint: (opts && opts.endpoint) || env.AURA_S3_ENDPOINT || '',
-    region: (opts && opts.region) || env.AURA_S3_REGION || '',
-    accessKeyId: (opts && opts.accessKeyId) || env.ACCESS_KEY_ID || '',
-    secretAccessKey: (opts && opts.secretAccessKey) || env.ACCESS_SECRET_KEY || '',
+    endpoint:
+      (opts && opts.endpoint) ||
+      envOrFission(env, 'AURA_S3_ENDPOINT', `${FISSION_CONFIG}/AURA_S3_ENDPOINT`),
+    region:
+      (opts && opts.region) ||
+      envOrFission(env, 'AURA_S3_REGION', `${FISSION_CONFIG}/AURA_S3_REGION`),
+    accessKeyId:
+      (opts && opts.accessKeyId) ||
+      envOrFission(env, 'ACCESS_KEY_ID', `${FISSION_SECRET}/ACCESS_KEY_ID`),
+    secretAccessKey:
+      (opts && opts.secretAccessKey) ||
+      envOrFission(env, 'ACCESS_SECRET_KEY', `${FISSION_SECRET}/ACCESS_SECRET_KEY`),
   };
 }
 

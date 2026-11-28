@@ -18,6 +18,9 @@ tokio = { workspace = true }
 uuid = { workspace = true }
 axum = { workspace = true }
 tracing = { workspace = true }
+async-nats = { workspace = true }
+bytes = { workspace = true }
+futures-util = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util", "macros", "rt-multi-thread"] }

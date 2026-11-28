@@ -32,11 +32,17 @@ PY
 
 (
   cd "$STAGE"
+  INCLUDE_NM=0
   if [[ "${BUILD_INSTALL_DEPS:-0}" == "1" ]] && [[ -f package.json ]] && command -v npm >/dev/null 2>&1; then
-    npm install --omit=dev --no-audit --no-fund >/dev/null 2>&1 || true
+    npm install --omit=dev --no-audit --no-fund
+    INCLUDE_NM=1
   fi
   rm -f "$OUT"
-  zip -qr "$OUT" . -x 'node_modules/*'
+  if [[ "$INCLUDE_NM" == "1" ]]; then
+    zip -qr "$OUT" .
+  else
+    zip -qr "$OUT" . -x 'node_modules/*'
+  fi
 )
 cp "$OUT" "$ROOT/deploy/k8s/mcp-invoke-rpc/archive.zip"
 echo "OK: wrote $OUT and mcp-invoke-rpc/archive.zip"

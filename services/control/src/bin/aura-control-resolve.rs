@@ -43,8 +43,14 @@ async fn rpc(body: Bytes) -> (StatusCode, Json<Value>) {
         }
     };
 
-    // Lab: optional stub source via env AURA_RESOLVE_STUB_SOURCE=json
-    let pooler = if let Ok(raw) = std::env::var("AURA_RESOLVE_STUB_SOURCE") {
+    // Lab: AURA_RESOLVE_STUB_SOURCES=json-array (preferred) or AURA_RESOLVE_STUB_SOURCE=one.
+    let pooler = if let Ok(raw) = std::env::var("AURA_RESOLVE_STUB_SOURCES") {
+        match serde_json::from_str::<Value>(&raw) {
+            Ok(Value::Array(items)) => StubPooler::with_sources(items),
+            Ok(one) => StubPooler::with_source(one),
+            Err(_) => StubPooler::empty(),
+        }
+    } else if let Ok(raw) = std::env::var("AURA_RESOLVE_STUB_SOURCE") {
         match serde_json::from_str::<Value>(&raw) {
             Ok(src) => StubPooler::with_source(src),
             Err(_) => StubPooler::empty(),

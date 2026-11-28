@@ -127,11 +127,13 @@ async def invoke_tool_once(req: dict[str, Any], deps: dict[str, Any] | None = No
     except RuntimeError as err:
         return {"type": "mcp.invoke.error", "ok": False, "error": str(err)}
 
+    args = req.get("arguments") if isinstance(req.get("arguments"), dict) else {}
     ctx = {
         "server": req["server"],
         "version": req["version"],
         "tool": req.get("tool"),
-        "arguments": req.get("arguments") if isinstance(req.get("arguments"), dict) else {},
+        "arguments": args,
+        "input": args,  # scaffold factories read input
         "principal": req["principal"],
         "cfg": cfg,
         "secrets_ref": secrets_ref,
@@ -166,7 +168,15 @@ async def main(request: Request, deps: dict[str, Any] | None = None) -> Response
         req = {}
     if not isinstance(req, dict):
         req = {}
-    out = await invoke_tool_once(req, deps)
+    d = dict(deps or {})
+    if not callable(d.get("resolve")):
+        try:
+            from nats_deps import get_resolve
+
+            d["resolve"] = await get_resolve()
+        except Exception:
+            pass
+    out = await invoke_tool_once(req, d)
     return Response(
         content=json.dumps(out),
         media_type="application/json",
