@@ -1,5 +1,6 @@
 //! svc-memory handlers — Phase 4 Rust cutover.
-//! memory_items / memory_embeddings INSERT/UPSERT live in `store` / `embed`
+//! memory_items / memory_embeddings INSERT/UPSERT live in `store` / `embed`;
+//! consolidate soft_close+insert_promoted in `promote`
 //! (RecordingClient / live sqlx follow-up).
 
 use aura_tenant_tx::SET_TENANT_GUC_SQL;

@@ -168,11 +168,12 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 | 허용 전이 | `short_term`→`episodic` · `episodic`→`long_term` · `episodic`→`semantic` |
 | 사유 | `session_boundary` / `recurrence`(evidence_count **≥ 3**) / `llm_extract` / `operator` |
 | 금지 | `similarity_only` · reason 누락 · 건너뛰기·역방향 · in-place `UPDATE memory_type` |
-| 물리 | `soft_close`(`valid_until`) + `insert_promoted`(`supersedes_id`) — LIST 파티션 |
+| 물리 | `soft_close`(`valid_until`) + `insert_promoted`(`supersedes_id`) — LIST 파티션 · in-place `UPDATE memory_type` 금지 |
+| SQL | `promote_once` — LOAD → `SOFT_CLOSE_SQL` → `INSERT_PROMOTED_SQL` (RecordingClient; live sqlx=후속) |
 | GUC | `withTenantTx` → `set_config('app.tenant_id', $1, true)` |
 
 입력: §8 + `payload.from_type` · `to_type` · `reason` · `item_id` · `created_at` · (선택) `evidence_count`/`similarity`.  
-성공 본문 `type: memory.consolidated`. store/embed/recall은 유형을 **승격하지 않는다**.
+성공 본문 `type: memory.consolidated` · `status: accepted`(stub 아님). store/embed/recall은 유형을 **승격하지 않는다**.
 
 ---
 

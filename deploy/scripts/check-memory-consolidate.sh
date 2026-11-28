@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# M4 static gate: consolidate type-promotion (Rust) + Deployment.
+# M4 static gate: consolidate type-promotion + soft_close/insert_promoted SQL + CronJob.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DOC="$ROOT/deploy/docs/memory-consolidate-promotion.md"
 DESIGN="$ROOT/services/memory/DESIGN.md"
 PROMOTE_RS="$ROOT/services/memory/src/promote.rs"
+HANDLERS="$ROOT/services/memory/src/handlers.rs"
 K8S_DIR="$ROOT/deploy/k8s/memory-consolidate"
 ARCH="$ROOT/ARCHITECTURE.md"
 ROADMAP="$ROOT/ROADMAP.md"
@@ -28,8 +29,21 @@ grep -q 'aura.tasks.memory.consolidate' "$DESIGN" || fail "DESIGN must name cons
 
 grep -q 'similarity_only_forbidden' "$PROMOTE_RS" || fail "promote.rs must reject similarity_only"
 grep -q 'short_term->episodic' "$PROMOTE_RS" || fail "promote.rs must allow short_term->episodic"
-grep -q 'soft_close' "$PROMOTE_RS" || fail "promote.rs must soft_close"
-grep -q 'insert_promoted' "$PROMOTE_RS" || fail "promote.rs must insert_promoted"
+grep -q 'SOFT_CLOSE_SQL' "$PROMOTE_RS" || fail "promote.rs must define SOFT_CLOSE_SQL"
+grep -q 'INSERT_PROMOTED_SQL' "$PROMOTE_RS" || fail "promote.rs must define INSERT_PROMOTED_SQL"
+grep -q 'promote_once' "$PROMOTE_RS" || fail "promote.rs must expose promote_once"
+grep -q 'valid_until = now()' "$PROMOTE_RS" || fail "soft_close must set valid_until"
+grep -q 'supersedes_id' "$PROMOTE_RS" || fail "insert_promoted must set supersedes_id"
+if grep -Eqi '(SET|,)[[:space:]]*memory_type[[:space:]]*=' "$PROMOTE_RS"; then
+  fail "in-place UPDATE memory_type forbidden"
+fi
+if grep -Eq "accepted_stub|/\\*.*stub.*\\*/ SELECT" "$PROMOTE_RS"; then
+  fail "promote stub SELECT / accepted_stub forbidden"
+fi
+if grep -n 'handle_consolidate_request' -A40 "$HANDLERS" | grep -q 'accepted_stub'; then
+  fail "handle_consolidate_request must not return accepted_stub"
+fi
+grep -q 'promote_once' "$HANDLERS" || fail "handlers must call promote_once"
 
 (cd "$ROOT" && cargo test -p aura-memory --lib promote --offline -- --nocapture) \
   || fail "aura-memory promote tests failed"
@@ -44,5 +58,10 @@ if grep -qE 'function\.yaml|mqt\.yaml|package\.yaml' "$KUST"; then
   fail "kustomization must not list Fission resources"
 fi
 
-ok "consolidate promotion rules (Rust) + CronJob one-shot"
+# ROADMAP checkbox for real PG promote should be closed when SQL lands
+if grep -qE 'consolidate \*\*실 PG 승격 쓰기\*\*.*미완' "$ROADMAP"; then
+  fail "ROADMAP must mark consolidate 실 PG 승격 쓰기 done"
+fi
+
+ok "consolidate soft_close+insert_promoted SQL + CronJob one-shot"
 echo "check-memory-consolidate: PASS"

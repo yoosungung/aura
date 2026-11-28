@@ -105,6 +105,26 @@ fn wire_handlers_stub_ok() {
     let (st, body) = handle_recall_request(br#"{"tenant_id":"t","query":"hi"}"#).unwrap();
     assert_eq!(st, 200);
     assert!(body.contains("hybrid_rrf"));
+
+    // consolidate: soft_close + insert_promoted (no accepted_stub)
+    let (st, body) = handle_consolidate_request(
+        br#"{"id":"c1","tenant_id":"22222222-2222-2222-2222-222222222222","payload":{"from_type":"short_term","to_type":"episodic","reason":"session_boundary","item_id":"11111111-1111-1111-1111-111111111111","created_at":"2026-11-01T00:00:00.000Z"}}"#,
+    )
+    .unwrap();
+    assert_eq!(st, 200);
+    assert!(body.contains("memory.consolidated"));
+    assert!(body.contains("\"status\":\"accepted\""));
+    assert!(body.contains("soft_closed"));
+    assert!(body.contains("insert_promoted") || body.contains("supersedes_id"));
+    assert!(!body.contains("accepted_stub"));
+
+    let (st, body) = handle_consolidate_request(
+        br#"{"id":"c2","tenant_id":"22222222-2222-2222-2222-222222222222","payload":{"from_type":"episodic","to_type":"long_term","reason":"similarity_only","item_id":"11111111-1111-1111-1111-111111111111","created_at":"2026-11-01T00:00:00.000Z"}}"#,
+    )
+    .unwrap();
+    assert_eq!(st, 400);
+    assert!(body.contains("similarity_only_forbidden"));
+
     let (st, body) = handle_object_gc_request(
         br#"{"tenant_id":"t","payload":{"scope":"all","yyyy_mm_dd":"2026-11-28","ref_still_linked":true}}"#,
     )

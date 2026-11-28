@@ -42,6 +42,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-28 | **플랫폼 서비스 Rust 전환 범위** — 브리지·Gateway·LLM Gateway·control·`svc-memory`·**`memory_capture` 포함**·agent/mcp **오케스트레이터**. Admin UI·테넌트 agent/MCP 번들은 Node/Python 유지. capture는 **성능 이득 낮음**(병목=LLM Gateway)이나 **Node 단독 잔존 방지(관리 일관성)** 로 포함. Object Store RustFS와 **별 트랙** | 캔버스 `service-rust-migration` · 아래 「플랫폼 서비스 Rust 전환」 |
 | 2026-11-28 | **Rust lab cutover (Deployment)** — Gateway·LLM·control-admin·nats-rpc/task-bridge → `*:rust-local` replicas=2 · Node RS desired=0 (orbstack). Function(`memory_*`·`control-resolve`·`agent/mcp-invoke`)는 Node/Python 유지 · Rust Function 이미지 **미배선**. Pooler/PG live·S3·sqlx 본배선=후속. Object Store(**RustFS 단독**·Garage 제거)=**별 인프라 트랙** | [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service-rust-strangler-lab.md) · 아래 「플랫폼 서비스 Rust 전환」 |
 | 2026-11-28 | **메모리 본구현 미완 재표기** — store/embed/consolidate는 MQT·GUC·Gateway 호출 **스켈레톤만** (`SELECT` stub). **실** `memory_items` INSERT/UPSERT · `memory_embeddings` halfvec UPSERT · `memory_nodes`/`memory_edges` **쓰기(그래프 구축)** 는 미구현. recall **graph walk(읽기)**·DDL·계약 문서는 유지 | 코드 실측 · 아래 M1/M2/M4 미완 항목 |
+| 2026-11-29 | **consolidate 실 PG 승격 쓰기** — `soft_close`(`valid_until`) + `insert_promoted`(`supersedes_id`) · `promote_once`/`withTenantTx` · RecordingClient; live sqlx=후속 | §5 · [`memory-consolidate-promotion.md`](deploy/docs/memory-consolidate-promotion.md)·`check-memory-consolidate.sh` · `services/memory/src/promote.rs` |
 | 2026-11-28 | **capture inline pipeline 계획** — capture **한 프로세스** 순차(extract→동기 Gateway embed→store 모듈 PG). store/embed **단독 JetStream Deployment 퇴역** 목표. 로컬 K8s **replicas=1** 고정. ARCHITECTURE §5 개정은 착수 PR | [`deploy/docs/memory-capture-inline-pipeline.md`](deploy/docs/memory-capture-inline-pipeline.md) |
 | 2026-11-28 | **memory 배치 = CronJob only (one-shot)** — consolidate/TTL/archive/object_gc · UTC **일 1회** · Job이 `/aura-memory-*` 직접 실행 · **상시 Deployment/NATS 스케줄러 없음**. (초기안 publish→Deployment consumer는 철회) | [`deploy/docs/memory-batch-cronjobs.md`](deploy/docs/memory-batch-cronjobs.md) |
 | 2026-11-28 | **memory 이미지 이름 확정** — 캡처 **`aura/memory-capture`** · 리콜 **`aura/memory-recall`** · 배치(consolidate/TTL/archive/object_gc+CronJob) **`aura/memory-batch`**. 캡처 이미지에 배치 핸들러 금지 | [`memory-capture-inline-pipeline.md`](deploy/docs/memory-capture-inline-pipeline.md) · [`memory-batch-cronjobs.md`](deploy/docs/memory-batch-cronjobs.md) |
@@ -320,8 +321,8 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 
 **작업**
 
-- [x] `aura.tasks.memory.consolidate` — 유형 승격 **규칙·CronJob 스켈레톤** ([`deploy/docs/memory-consolidate-promotion.md`](deploy/docs/memory-consolidate-promotion.md) · `check-memory-consolidate.sh` · `services/memory/src/promote.rs`) · **soft_close+insert_promoted 실 SQL 아님**
-- [ ] consolidate **실 PG 승격 쓰기** — soft_close + `insert_promoted` (현 consolidate handler = `SELECT` stub · **미완**)
+- [x] `aura.tasks.memory.consolidate` — 유형 승격 **규칙·CronJob 스켈레톤** ([`deploy/docs/memory-consolidate-promotion.md`](deploy/docs/memory-consolidate-promotion.md) · `check-memory-consolidate.sh` · `services/memory/src/promote.rs`)
+- [x] consolidate **실 PG 승격 쓰기** — soft_close + `insert_promoted` (`promote_once` · RecordingClient; live sqlx=후속)
 - [x] recall graph **방어적** 1–2홉 **읽기(walk)**: visited, per_hop_limit, supernode_degree_cap, 유효 predicate, out+in ([`deploy/docs/memory-graph-traversal.md`](deploy/docs/memory-graph-traversal.md) · `check-memory-graph-traversal.sh` · `services/memory/recall/graph-walk.js`)
 - [ ] **그래프 구축(쓰기)** — `memory_nodes` / `memory_edges` INSERT·유효기간·엔티티 추출 경로 (현 Non-goal · walk만 존재 · **미완**)
 - [x] 슈퍼노드 픽스처: 허브 1노드에 엣지 ≫ cap → 쿼리 시간/반환 상한 준수(폭발 없음) ([`deploy/docs/memory-graph-supernode-fixture.md`](deploy/docs/memory-graph-supernode-fixture.md) · `check-memory-graph-supernode.sh` · `services/memory/recall/supernode-fixture.js`)
@@ -487,7 +488,7 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 - [x] **compliance-erase / control-resolve Rust** — `aura-compliance-erase` · `aura-control-resolve` · 이미지 `:local` · OpenBao/Pooler live=후속
 - [x] **실 SQL (store)** — `memory_items` INSERT/UPSERT (`store.rs` · GUC+ON CONFLICT · live DSN=후속)
 - [x] **실 SQL (embed)** — `memory_embeddings` halfvec UPSERT (`embed.rs` · GUC+ON CONFLICT `(item_id, model_key)` · live DSN=후속)
-- [ ] **실 SQL (잔여)** — graph write · consolidate soft_close+insert (현 **stub**)
+- [ ] **실 SQL (잔여)** — graph write (consolidate soft_close+insert **완료**)
 - [ ] live Pooler/S3 · live `check-memory-*.sh` assert (**후속**)
 
 **Phase 5 (invoke 셸)** — 오케스트레이터만
@@ -510,7 +511,7 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 
 ## 미결정
 
-- **메모리 본구현 잔여(스텁→실 SQL)** — graph **write** · consolidate soft_close+insert — 체크는 M4 `- [ ]` (store/embed UPSERT 완료)
+- **메모리 본구현 잔여(스텁→실 SQL)** — graph **write** — 체크는 M4 `- [ ]` (store/embed UPSERT · consolidate soft_close+insert 완료)
 - ~~활성 임베딩 모델·version·dims(N) 실값~~ — **M1 고정** (`BAAI/bge-m3`/`1`/`1024` · [`deploy/docs/memory-embedding-active.md`](deploy/docs/memory-embedding-active.md))
 - iterative_scan만으로 충분한지 vs T1/T2 승격 — **M1 픽스처 PASS**(공유+iterative_scan 유지; T1/T2=실패·KPI 시에만)
 - 그래프 `per_hop_limit` / `supernode_degree_cap` 운영 튜닝 — **M1 수치 고정**([`deploy/docs/memory-graph-traversal.md`](deploy/docs/memory-graph-traversal.md)) → **M4 부하 후 조정**

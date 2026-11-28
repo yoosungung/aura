@@ -2,7 +2,9 @@
 
 use crate::{
     embed::{embed_items, ActivePin},
-    object_gc_batch_key, promote::plan_promotion, recall_request_ok, should_skip_object_gc,
+    object_gc_batch_key,
+    promote::promote_once,
+    recall_request_ok, should_skip_object_gc,
     store::{store_items, RecordingClient, StoreItem},
     ARCHIVE_TASK, CONSOLIDATE_TASK, OBJECT_GC_TASK, TTL_TASK,
 };
@@ -255,8 +257,9 @@ pub fn handle_consolidate_request(raw: &[u8]) -> Result<(u16, String), String> {
         ));
     }
     let payload = v.get("payload").cloned().unwrap_or(json!({}));
-    match plan_promotion(&payload) {
-        Ok(plan) => Ok((
+    let mut client = RecordingClient::default();
+    match promote_once(&mut client, tenant, &payload) {
+        Ok(result) => Ok((
             200,
             json!({
                 "type": "memory.consolidated",
@@ -264,22 +267,27 @@ pub fn handle_consolidate_request(raw: &[u8]) -> Result<(u16, String), String> {
                 "tenant_id": tenant,
                 "payload": {
                     "task": CONSOLIDATE_TASK,
-                    "status": "accepted_stub",
-                    "plan": plan
+                    "status": result.get("status").cloned().unwrap_or(json!("accepted")),
+                    "plan": result.get("plan").cloned().unwrap_or(json!({})),
+                    "soft_closed": result.get("soft_closed").cloned().unwrap_or(Value::Null),
+                    "promoted": result.get("promoted").cloned().unwrap_or(Value::Null)
                 }
             })
             .to_string(),
         )),
-        Err(e) => Ok((
-            400,
-            json!({
-                "type": "memory.consolidate.error",
-                "id": id,
-                "tenant_id": tenant,
-                "error": e.code()
-            })
-            .to_string(),
-        )),
+        Err(e) => {
+            let code = e.plan_code().unwrap_or_else(|| e.code());
+            Ok((
+                e.status(),
+                json!({
+                    "type": "memory.consolidate.error",
+                    "id": id,
+                    "tenant_id": tenant,
+                    "error": code
+                })
+                .to_string(),
+            ))
+        }
     }
 }
 
