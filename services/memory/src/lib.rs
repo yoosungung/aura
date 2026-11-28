@@ -1,11 +1,13 @@
 //! svc-memory handlers — Phase 4 Rust cutover.
-//! memory_items INSERT/UPSERT lives in `store` (RecordingClient / live sqlx follow-up).
+//! memory_items / memory_embeddings INSERT/UPSERT live in `store` / `embed`
+//! (RecordingClient / live sqlx follow-up).
 
 use aura_tenant_tx::SET_TENANT_GUC_SQL;
 use serde_json::Value;
 
 pub mod batch_payload;
 pub mod capture;
+pub mod embed;
 pub mod handlers;
 pub mod promote;
 pub mod store;
