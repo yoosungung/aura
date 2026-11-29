@@ -7,7 +7,8 @@
 
 **이 문서 범위:** 제출 wire · `run_id`(UUIDv7) · 스트림 subject · SSE/WS 인가 · 브리지 규칙.  
 **Non-goals:** Fair Queue / Token Bucket / max_inflight · NATS KV · live NATS SDK 배선 · live LLM Gateway · `mcp_invoke` 이원화. (resolve 브리지: [`control-resolve-bridge.md`](control-resolve-bridge.md))  
-lab E2E (in-cluster DNS · authorize+202): [`gateway-agent-invoke-e2e.md`](gateway-agent-invoke-e2e.md) · `smoke-gateway-agent-invoke.sh`.
+lab E2E (in-cluster DNS · authorize+202 · live SSE): [`gateway-agent-invoke-e2e.md`](gateway-agent-invoke-e2e.md) · `smoke-gateway-agent-invoke.sh`.  
+Chat UI([`chat-ui.md`](chat-ui.md))는 이 live SSE pump PASS를 선행 게이트로 둔다.
 
 ---
 

@@ -8,7 +8,7 @@ resolve wire: [`svc-control-resolve.md`](svc-control-resolve.md).
 1차 MVP 스냅샷: [`admin-ui-mvp.md`](admin-ui-mvp.md) (역사 참조 · 정본은 이 문서).
 
 **이 문서 범위:** 플랫폼 ops Admin UI · 관리 대상 인벤토리 · PG SoR vs NATS KV · React 스택 · `svc-control` 관리 HTTP · 번들 presign/activate · Tenant picker · `control_audit` · Phase 2 quota 경로.  
-**Non-goals:** ACL/membership · 테넌트 admin SSO/OIDC · 과금 SPA · DLQ/PITR/erase 콘솔 · Chat UI · Gateway 대화면 · memory TTL/HNSW Admin 쓰기 · control-admin의 KV 직접 접속 · Admin UI→Gateway HTTP · quota **한도** 수정 UI.
+**Non-goals:** ACL/membership · 테넌트 admin SSO/OIDC · 과금 SPA · DLQ/PITR/erase 콘솔 · **Chat UI 기능/탭**(대화면은 [`chat-ui.md`](chat-ui.md) · nginx가 `/chat/` static만 합류할 수 있음 — **≠ Admin Chat feature**) · Gateway 대화면 · memory TTL/HNSW Admin 쓰기 · control-admin의 KV 직접 접속 · Admin UI→Gateway HTTP · quota **한도** 수정 UI.
 
 ---
 

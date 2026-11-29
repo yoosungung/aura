@@ -6,7 +6,8 @@ MVP 스냅샷: [`deploy/docs/admin-ui-mvp.md`](../../deploy/docs/admin-ui-mvp.md
 API: [`../control/DESIGN.md`](../control/DESIGN.md) 관리 HTTP · 이미지 `aura/control-admin` (Rust).
 
 **이 문서 범위:** 플랫폼 ops SPA — Tenant picker · Sources · Bundle 등록 · overlays · Audit.  
-**Non-goals:** 테넌트 self-serve · Chat UI · 과금 SPA · OIDC 본구현(Bearer 토큰 입력만) · NATS 클라이언트 · Gateway HTTP · KV 직접 접속.
+**Non-goals:** 테넌트 self-serve · Chat UI 기능/탭 · 과금 SPA · OIDC 본구현(Bearer 토큰 입력만) · NATS 클라이언트 · Gateway HTTP · KV 직접 접속.  
+(nginx가 `/chat/` static + `/agent/`→Gateway만 합류할 수 있음 — **≠ Admin Chat feature** · [`chat-ui.md`](../../deploy/docs/chat-ui.md))
 
 ---
 
@@ -18,7 +19,7 @@ API: [`../control/DESIGN.md`](../control/DESIGN.md) 관리 HTTP · 이미지 `au
 | 테넌트 | 헤더 switcher(`display_name`) + `X-Aura-Tenant-Id` · `tenant_meta` upsert/rename · UUID paste |
 | Quotas | 조회·리셋만 · `/quotas` |
 | 시크릿 | `secrets_ref` 입력만 · 값 필드 없음 |
-| 이미지 | `aura/admin-ui:local` · Vite `dist/` + `nginx.conf` 베이크 · dist ConfigMap 금지 |
+| 이미지 | `aura/admin-ui:local` · ops `dist/` + chat-ui `/chat/` + `nginx.conf` 베이크 · dist ConfigMap 금지 |
 | Scaffold | SoT=`scaffolds/` · `sync-scaffolds`→`public/scaffolds/` · Bundles **Download scaffold** · 업로드 권장=멀티파일 zip (`main:factory`) |
 
 ## 표시 규칙

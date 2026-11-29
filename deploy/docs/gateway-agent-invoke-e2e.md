@@ -6,7 +6,8 @@
 일정: [ROADMAP.md](../../ROADMAP.md) M3 잔여.
 
 **이 문서 범위:** lab live `POST /v1/agent/invoke` → JetStream publish → agent → MCP tool → Core stream → SSE frames → principal mismatch **403**.  
-**Non-goals:** admin-ui Chat · 대화형 REPL CLI · OIDC · port-forward · Fair Queue 노이지 실측.
+**Non-goals:** admin-ui Chat 탭 · 대화형 REPL CLI · OIDC · port-forward · Fair Queue 노이지 실측.  
+**Chat UI 선행:** 이 smoke의 live SSE PASS가 [`chat-ui.md`](chat-ui.md) 랩 검증 게이트다 (`stream_pump_deferred_to_canary` FAIL).
 
 ---
 

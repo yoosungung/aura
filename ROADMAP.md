@@ -100,6 +100,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-26 | **MCP scaffold 이원화** — nodejs=`naver_search`(시크릿) · python=`weather`(Open-Meteo·키 없음) · **httpx 미도입**(mcp allowlist/핀 확대 보류 · stdlib) · mock 오프라인 selftest | [`deploy/docs/tenant-bundle-scaffold.md`](deploy/docs/tenant-bundle-scaffold.md) · `scaffolds/mcp-*` |
 | 2026-11-26 | **온디맨드 memory tool = 갭** — inject(턴 시작 recall 요약) ≠ Agent tool. 유형 드릴/`item_id` 상세는 미구현. 후보=플랫폼 tool→`aura.rpc.memory.recall`\|`memory.get` · **MCP PG SELECT 금지** | §6.3 · [`agent-inject-contract.md`](deploy/docs/agent-inject-contract.md) · 아래 미결정 |
 | 2026-11-29 | **외부 RAG MCP 다수 옵트인** — 엔진 설치=테넌트/업스트림 · Aura=`external_rags/<name>/{docs,install,register}` 카탈로그 + MCP 등록·egress 교집합 · recall 비대체 · `apply-product`/`deploy/k8s`에 RAG 엔진 금지 | §1 #9·#12 · [`deploy/docs/external-rag-mcp.md`](deploy/docs/external-rag-mcp.md) · [`external_rags/`](external_rags/) |
+| 2026-11-29 | **Chat UI 제품 SPA** — Gateway `invoke`+SSE 네이티브 · `services/chat-ui` · admin-ui nginx `/chat/`+`/agent/` bake · Admin Chat 탭 비채택 · agent/version 픽커 · SSE live pump 선행 | §1 #13 · [`deploy/docs/chat-ui.md`](deploy/docs/chat-ui.md) · `check-chat-ui.sh` |
 | 2026-11-26 | **Agent scaffold = 동일 2-tool agent** — nodejs≡python · `cfg.tools`=`naver_search`+`weather` · MCP 인라인 금지 · `_mcp_tool`/ctx.`mcpTool` mock selftest | [`tenant-bundle-scaffold.md`](deploy/docs/tenant-bundle-scaffold.md) · `scaffolds/agent-*` |
 | 2026-11-27 | **Opik = LLM Agent 관측 후보** — **self-hosted / self-service (in-cluster K8s)** · Comet Cloud SaaS 비채택(현 시점) · OTLP sink · `services/otel`(attribute allowlist)과 **분리** · 스팬 출처 후보=LLM Gateway/`agent_invoke` · Collector live·마일스톤 배정=후속 | §9.2 · 아래 미결정 |
 | (M0) | async 콜드 p95 기입 | M0 잔여 |
@@ -536,5 +537,5 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 
 ## 범위 밖 (초기)
 
-LLM **가중치** 서빙/vLLM, Chat UI 풀스택, 헬프데스크 FSM/옴니채널, path-graph/VFS 통째 이식.  
+LLM **가중치** 서빙/vLLM, 헬프데스크 FSM/옴니채널, path-graph/VFS 통째 이식. (Chat UI 제품 SPA=`deploy/docs/chat-ui.md` · Admin Chat 탭은 계속 비채택)  
 범위 **안**: LLM Gateway, Parquet 아카이브, 샌드박스, mTLS, DLQ, PG HA, GDPR erase.

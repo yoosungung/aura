@@ -12,6 +12,7 @@ on:
       - "services/nats-task-bridge/**"
       - "services/control/**"
       - "services/admin-ui/**"
+      - "services/chat-ui/**"
       - "services/memory/**"
       - "services/compliance/**"
       - "crates/**"
