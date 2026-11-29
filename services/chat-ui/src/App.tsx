@@ -152,8 +152,8 @@ export function App() {
           </h1>
           <p className="text-xs text-neutral-500">Gateway invoke + SSE</p>
         </div>
-        <label className="grid gap-1 text-xs text-neutral-500">
-          Agent
+        <label className="flex items-center gap-2 text-xs text-neutral-500">
+          <span className="shrink-0">Agent</span>
           <select
             className="h-9 min-w-[12rem] rounded-md border border-neutral-300 bg-white px-2 text-sm text-neutral-900"
             value={selectValue}
