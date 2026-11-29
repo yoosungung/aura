@@ -41,10 +41,17 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-28 | **랩 RustFS cutover** — 이미지 `rustfs/rustfs:1.0.3` · S3 `:9000` · region `us-east-1` · PVC `local-path` · `check-object-store-rustfs.sh` · Garage 클러스터·git 0 | [`deploy/k8s/rustfs/`](deploy/k8s/rustfs/) · `bootstrap.sh` |
 | 2026-11-28 | **플랫폼 서비스 Rust 전환 범위** — 브리지·Gateway·LLM Gateway·control·`svc-memory`·**`memory_capture` 포함**·agent/mcp **오케스트레이터**. Admin UI·테넌트 agent/MCP 번들은 Node/Python 유지. capture는 **성능 이득 낮음**(병목=LLM Gateway)이나 **Node 단독 잔존 방지(관리 일관성)** 로 포함. Object Store RustFS와 **별 트랙** | 캔버스 `service-rust-migration` · 아래 「플랫폼 서비스 Rust 전환」 |
 | 2026-11-28 | **Rust lab cutover (Deployment)** — Gateway·LLM·control-admin·nats-rpc/task-bridge → `*:rust-local` replicas=2 · Node RS desired=0 (orbstack). Function(`memory_*`·`control-resolve`·`agent/mcp-invoke`)는 Node/Python 유지 · Rust Function 이미지 **미배선**. Pooler/PG live·S3·sqlx 본배선=후속. Object Store(**RustFS 단독**·Garage 제거)=**별 인프라 트랙** | [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service-rust-strangler-lab.md) · 아래 「플랫폼 서비스 Rust 전환」 |
-| 2026-11-28 | **메모리 본구현 미완 재표기** — store/embed/consolidate는 MQT·GUC·Gateway 호출 **스켈레톤만** (`SELECT` stub). **실** `memory_items` INSERT/UPSERT · `memory_embeddings` halfvec UPSERT · `memory_nodes`/`memory_edges` **쓰기(그래프 구축)** 는 미구현. recall **graph walk(읽기)**·DDL·계약 문서는 유지 | 코드 실측 · 아래 M1/M2/M4 미완 항목 |
+| 2026-11-28 | ~~**메모리 본구현 미완 재표기**~~ — store/embed/consolidate **스켈레톤만**이었음 → **2026-11-29 실 SQL로 승격**(아래 행·M1/M2/M4 `[x]`) | 역사 · 코드 실측 |
+| 2026-11-29 | **`memory_items` 실 INSERT/UPSERT** — `withTenantTx` + `ON CONFLICT (id, memory_type, created_at)` · `content`/`content_ref` · GENERATED `content_tsv` (`store.rs` · RecordingClient; live sqlx=후속) | §6 · `check-memory-store.sh` · `services/memory/src/store.rs` |
+| 2026-11-29 | **`memory_embeddings` halfvec 실 UPSERT** — Gateway 벡터 → `halfvec(N)` + `model_key` · `ON CONFLICT (item_id, model_key)` (`embed.rs` · RecordingClient; live Gateway/sqlx=후속) | §6.2.1 · `check-memory-embed.sh` · `services/memory/src/embed.rs` |
 | 2026-11-29 | **consolidate 실 PG 승격 쓰기** — `soft_close`(`valid_until`) + `insert_promoted`(`supersedes_id`) · `promote_once`/`withTenantTx` · RecordingClient; live sqlx=후속 | §5 · [`memory-consolidate-promotion.md`](deploy/docs/memory-consolidate-promotion.md)·`check-memory-consolidate.sh` · `services/memory/src/promote.rs` |
 | 2026-11-29 | **그래프 구축(쓰기)** — `memory_nodes` UPSERT · `memory_edges` INSERT · `valid_until` expire · 엔티티 추출 경로 (`graph.rs` · RecordingClient; live sqlx/LLM=후속). walk 한도 불변 | §1 #5 · §6.2.4 · [`memory-graph-write.md`](deploy/docs/memory-graph-write.md)·`check-memory-graph-write.sh` |
 | 2026-11-29 | **`aura-control-resolve` Pooler SELECT SQL** — Rust Deployment 이미지 유지 · `pooler_select`(GUC+`source_meta`/`user_meta` · RecordingClient · Node `pooler-lookup.js` 패리티) · lab bin StubPooler · **live sqlx DSN=후속** | [`control-resolve-bridge.md`](deploy/docs/control-resolve-bridge.md)·`check-control-resolve-bridge.sh` · `services/control/src/pooler_select.rs` |
+| 2026-11-29 | **Gateway live SSE pump + agent→MCP E2E** — soft-skip 폐기 · invoke→tool frames→`run.completed` · `stream_pump_deferred_to_canary`=FAIL · Chat UI 선행 게이트 PASS | [`gateway-agent-invoke-e2e.md`](deploy/docs/gateway-agent-invoke-e2e.md)·`smoke-gateway-agent-invoke.sh` |
+| 2026-11-29 | **createAgent → LLM Gateway(ollama) + MCP tool 스트림** — Node/Python `runTurn` · archive 재빌드 · scaffold weather/naver · lab E2E 경로 | [`agent-invoke-create-agent.md`](deploy/docs/agent-invoke-create-agent.md) · [`services/agent-invoke/`](services/agent-invoke/) |
+| 2026-11-29 | **inflight `release` 본배선** — terminal stream/event + **SSE cancel Drop** → `release_once`(멱등) · live done 구독 병행 | [`gateway-inflight-release.md`](deploy/docs/gateway-inflight-release.md)·`check-gateway-inflight-release.sh` · `services/gateway/` |
+| 2026-11-29 | **Chat UI prod 셸** — Settings+localStorage · active-only agent 픽커(빈 카탈로그=Send 비활성) · 비보안 HTTP `newId()` · admin-ui 스택 정렬 | [`chat-ui.md`](deploy/docs/chat-ui.md)·`check-chat-ui.sh` · [`services/chat-ui/`](services/chat-ui/) |
+| 2026-11-29 | **Rust orch Function won't-do** — agent/mcp Function 이미지·canary/cutover **취소** · Node/Python 유지 (factory `ba106d9e`) | 플랫폼 서비스 Rust 전환 Phase 5 |
 | 2026-11-28 | **capture inline pipeline 계획** — capture **한 프로세스** 순차(extract→동기 Gateway embed→store 모듈 PG). store/embed **단독 JetStream Deployment 퇴역** 목표. 로컬 K8s **replicas=1** 고정. ARCHITECTURE §5 개정은 착수 PR | [`deploy/docs/memory-capture-inline-pipeline.md`](deploy/docs/memory-capture-inline-pipeline.md) |
 | 2026-11-28 | **memory 배치 = CronJob only (one-shot)** — consolidate/TTL/archive/object_gc · UTC **일 1회** · Job이 `/aura-memory-*` 직접 실행 · **상시 Deployment/NATS 스케줄러 없음**. (초기안 publish→Deployment consumer는 철회) | [`deploy/docs/memory-batch-cronjobs.md`](deploy/docs/memory-batch-cronjobs.md) |
 | 2026-11-28 | **memory 이미지 이름 확정** — 캡처 **`aura/memory-capture`** · 리콜 **`aura/memory-recall`** · 배치(consolidate/TTL/archive/object_gc+CronJob) **`aura/memory-batch`**. 캡처 이미지에 배치 핸들러 금지 | [`memory-capture-inline-pipeline.md`](deploy/docs/memory-capture-inline-pipeline.md) · [`memory-batch-cronjobs.md`](deploy/docs/memory-batch-cronjobs.md) |
@@ -53,10 +60,10 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-19 | **`aura.rpc.control.resolve` 브리지 Warm M3 고정** — subject/queue `aura-control-resolve` · **MinScale≥2** + Deployment `aura-control-resolve-rr` replicas≥2 · MQT 금지 · stub/injectable handler · live Pooler SELECT=후속 | [`deploy/docs/control-resolve-bridge.md`](deploy/docs/control-resolve-bridge.md)·`check-control-resolve-bridge.sh` · `deploy/k8s/control-resolve/` |
 | 2026-11-19 | **`agent_invoke` MQT + 스트림 프레임 M3 고정** — topic `aura.tasks.agent.invoke` · Core `aura.stream.<run_id>` (`run.started`/`token`/`tool.*`/`run.completed`) · resolve/recall/mcp RPC injectable · done=`aura.events.agent.invoke.done` · V3.1 token-before-done · Gateway SSE/Fair Queue/live LLM=후속 | [`deploy/docs/agent-invoke-mqt.md`](deploy/docs/agent-invoke-mqt.md)·`check-agent-invoke.sh` · [`services/agent-invoke/`](services/agent-invoke/) |
 | 2026-11-19 | **Gateway `run_id`/SSE/WS/principal M3 고정** — UUIDv7 발급 · exact `aura.stream.<run_id>` · 소유 principal만 구독 · Deployment replicas≥2 · Fair Queue/live NATS=후속 | [`deploy/docs/gateway-sse-ws.md`](deploy/docs/gateway-sse-ws.md)·`check-gateway-sse-ws.sh` · [`services/gateway/`](services/gateway/) |
-| 2026-11-28 | **Gateway agent invoke lab E2E smoke** — in-cluster DNS `aura-gateway.aura.svc.cluster.local:8080` · invoke **202**/UUIDv7 · SSE authorize · **403**/404 · **port-forward 금지** · SSE frame pump soft-skip(canary 후속) · admin-ui Chat/REPL 비채택 | [`deploy/docs/gateway-agent-invoke-e2e.md`](deploy/docs/gateway-agent-invoke-e2e.md)·`smoke-gateway-agent-invoke.sh` · `check-gateway-sse-ws.sh` |
+| 2026-11-28 | **Gateway agent invoke lab E2E smoke** — in-cluster DNS `aura-gateway.aura.svc.cluster.local:8080` · invoke **202**/UUIDv7 · SSE authorize · **403**/404 · **port-forward 금지** · (초기 soft-skip → **2026-11-29 live SSE**로 승격) · admin-ui Chat/REPL 비채택 | [`deploy/docs/gateway-agent-invoke-e2e.md`](deploy/docs/gateway-agent-invoke-e2e.md)·`smoke-gateway-agent-invoke.sh` · `check-gateway-sse-ws.sh` |
 | 2026-11-28 | **Scaffold 번들 lab 등록** — control-admin live Node(Pooler+RustFS SigV4 `presignPut`) · `register-scaffold-bundles.sh`로 4슬롯 `active` · Rust admin sqlx/S3=후속 | [`deploy/docs/tenant-bundle-scaffold.md`](deploy/docs/tenant-bundle-scaffold.md)·`register-scaffold-bundles.sh` · [`services/control/DESIGN.md`](services/control/DESIGN.md) |
 | 2026-11-19 | **Gateway Fair Queue/RL M3 고정** — Token Bucket 10/s·burst 30·maxInflight 20 · CAS KV `quota.{tenant_id}` · 429 · 노이지 픽스처(A 기아≠B) · live NATS KV·done 구독=후속 | [`deploy/docs/gateway-fair-queue.md`](deploy/docs/gateway-fair-queue.md)·`check-gateway-fair-queue.sh` |
-| 2026-11-19 | **inflight `release` + `ensureAdmitted` 우회 재확인 M3 고정** — terminal stream/event → `release`(멱등) · `agent_invoke` poison 429 · live done 구독 Deployment=후속 | [`deploy/docs/gateway-inflight-release.md`](deploy/docs/gateway-inflight-release.md)·`check-gateway-inflight-release.sh` |
+| 2026-11-19 | **inflight `release` + `ensureAdmitted` 우회 재확인 M3 고정** — terminal stream/event → `release`(멱등) · `agent_invoke` poison 429 · (SSE cancel·live done 구독=**2026-11-29 본배선**) | [`deploy/docs/gateway-inflight-release.md`](deploy/docs/gateway-inflight-release.md)·`check-gateway-inflight-release.sh` |
 | 2026-11-19 | **`mcp_invoke` 이원화 M3 고정** — MQT `aura.tasks.mcp.invoke`/`aura_mcp_invoke`/`minReplicaCount=0` · sync `aura.rpc.mcp.tool` Warm **MinScale≥2**+`aura-mcp-invoke-rr` · PG 금지 · 외부 Streamable HTTP=후속 | [`deploy/docs/mcp-invoke-dual.md`](deploy/docs/mcp-invoke-dual.md)·`check-mcp-invoke-dual.sh` · [`services/mcp-invoke/`](services/mcp-invoke/) |
 | 2026-11-19 | **외부 MCP Streamable HTTP 어댑터 M3 고정** — Spec `2025-06-18` · `tools/call` POST · JSON/SSE · cfg `transport`/`mcp_endpoint` · injectable fetch · initialize/sandbox/Egress=후속 | [`deploy/docs/mcp-streamable-http.md`](deploy/docs/mcp-streamable-http.md)·`check-mcp-streamable-http.sh` · [`services/mcp-invoke/streamable-http.js`](services/mcp-invoke/streamable-http.js) |
 | 2026-11-19 | **MCP·번들 격리 수준 M3 고정** — RuntimeClass **기본=`gvisor`(`runsc`)** · 고위험=`kata` · Egress deny-default allowlist(NATS·Pooler·LLM Gateway·`aura-content`·등록 MCP·DNS) · 플랫폼 서명 vs 커스텀 차등(서명도 Egress 동일; 미서명+비샌드박스 금지). 라이브 NP/실측=후속 | §9.1 · [`deploy/docs/mcp-bundle-isolation.md`](deploy/docs/mcp-bundle-isolation.md)·`check-mcp-bundle-isolation.sh` |
@@ -101,7 +108,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-26 | **MCP scaffold 이원화** — nodejs=`naver_search`(시크릿) · python=`weather`(Open-Meteo·키 없음) · **httpx 미도입**(mcp allowlist/핀 확대 보류 · stdlib) · mock 오프라인 selftest | [`deploy/docs/tenant-bundle-scaffold.md`](deploy/docs/tenant-bundle-scaffold.md) · `scaffolds/mcp-*` |
 | 2026-11-26 | **온디맨드 memory tool = 갭** — inject(턴 시작 recall 요약) ≠ Agent tool. 유형 드릴/`item_id` 상세는 미구현. 후보=플랫폼 tool→`aura.rpc.memory.recall`\|`memory.get` · **MCP PG SELECT 금지** | §6.3 · [`agent-inject-contract.md`](deploy/docs/agent-inject-contract.md) · 아래 미결정 |
 | 2026-11-29 | **외부 RAG MCP 다수 옵트인** — 엔진 설치=테넌트/업스트림 · Aura=`external_rags/<name>/{docs,install,register}` 카탈로그 + MCP 등록·egress 교집합 · recall 비대체 · `apply-product`/`deploy/k8s`에 RAG 엔진 금지 | §1 #9·#12 · [`deploy/docs/external-rag-mcp.md`](deploy/docs/external-rag-mcp.md) · [`external_rags/`](external_rags/) |
-| 2026-11-29 | **Chat UI 제품 SPA** — Gateway `invoke`+SSE 네이티브 · `services/chat-ui` · admin-ui nginx `/chat/`+`/agent/` bake · Admin Chat 탭 비채택 · agent/version 픽커 · SSE live pump 선행 | §1 #13 · [`deploy/docs/chat-ui.md`](deploy/docs/chat-ui.md) · `check-chat-ui.sh` |
+| 2026-11-29 | **Chat UI 제품 SPA** — Gateway `invoke`+SSE 네이티브 · `services/chat-ui` · admin-ui nginx `/chat/`+`/agent/` bake · Admin Chat 탭 비채택 · agent/version 픽커 · **live SSE 게이트 PASS** · prod 셸(Settings) | §1 #13 · [`deploy/docs/chat-ui.md`](deploy/docs/chat-ui.md) · `check-chat-ui.sh` |
 | 2026-11-26 | **Agent scaffold = 동일 2-tool agent** — nodejs≡python · `cfg.tools`=`naver_search`+`weather` · MCP 인라인 금지 · `_mcp_tool`/ctx.`mcpTool` mock selftest | [`tenant-bundle-scaffold.md`](deploy/docs/tenant-bundle-scaffold.md) · `scaffolds/agent-*` |
 | 2026-11-27 | **Opik = LLM Agent 관측 후보** — **self-hosted / self-service (in-cluster K8s)** · Comet Cloud SaaS 비채택(현 시점) · OTLP sink · `services/otel`(attribute allowlist)과 **분리** · 스팬 출처 후보=LLM Gateway/`agent_invoke` · Collector live·마일스톤 배정=후속 | §9.2 · 아래 미결정 |
 | (M0) | async 콜드 p95 기입 | M0 잔여 |
@@ -242,9 +249,9 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 - [x] `svc-control` 최소 resolve API/스키마 (`source_meta`/`user_meta`) — [`deploy/docs/svc-control-resolve.md`](deploy/docs/svc-control-resolve.md) · `control_meta.sql` · `check-svc-control-resolve.sh`
 - [x] `agent_invoke` MQT — recall/mcp/resolve RPC + **`aura.stream.<run_id>` 토큰/툴 프레임** 설계·구현 — [`deploy/docs/agent-invoke-mqt.md`](deploy/docs/agent-invoke-mqt.md) · [`services/agent-invoke/`](services/agent-invoke/) · `deploy/k8s/agent-invoke/` · `check-agent-invoke.sh`
 - [x] Gateway: `run_id` 발급; SSE/WS 브리지 + principal 인가 — [`deploy/docs/gateway-sse-ws.md`](deploy/docs/gateway-sse-ws.md) · [`services/gateway/`](services/gateway/) · `deploy/k8s/gateway/` · `check-gateway-sse-ws.sh`
-- [x] Gateway lab E2E smoke (invoke→authorize→403; in-cluster DNS; SSE pump soft-skip) — [`deploy/docs/gateway-agent-invoke-e2e.md`](deploy/docs/gateway-agent-invoke-e2e.md) · `smoke-gateway-agent-invoke.sh` (live NATS SSE pump=후속)
+- [x] Gateway lab E2E smoke (invoke→authorize→403; in-cluster DNS; **live SSE pump** · soft-skip FAIL) — [`deploy/docs/gateway-agent-invoke-e2e.md`](deploy/docs/gateway-agent-invoke-e2e.md) · `smoke-gateway-agent-invoke.sh` (live provider·CNI FQDN=후속)
 - [x] Gateway: **테넌트별 Rate Limiting** — Token Bucket + max_inflight(§2.2); NATS KV; 429; 노이지 픽스처 — [`deploy/docs/gateway-fair-queue.md`](deploy/docs/gateway-fair-queue.md) · `services/gateway/src/rate_limit.rs` · `check-gateway-fair-queue.sh` (10/s·burst30·inflight20)
-- [x] done/error 시 inflight 감산; 우회 시 `agent_invoke` 재확인 — [`deploy/docs/gateway-inflight-release.md`](deploy/docs/gateway-inflight-release.md) · `ensureAdmitted` · `check-gateway-inflight-release.sh`
+- [x] done/error/SSE cancel 시 inflight 감산; 우회 시 `agent_invoke` 재확인 — [`deploy/docs/gateway-inflight-release.md`](deploy/docs/gateway-inflight-release.md) · `ensureAdmitted` · `check-gateway-inflight-release.sh`
 - [x] 프레임 계약 확정: `run.started` / `token` / `tool.*` / `run.completed` + events done — [`deploy/docs/agent-invoke-mqt.md`](deploy/docs/agent-invoke-mqt.md) · `check-agent-invoke.sh`
 - [x] `mcp_invoke` **이원화**: task(MQT) + rpc(`aura.rpc.mcp.tool`, minReplicas ≥ 2) — [`deploy/docs/mcp-invoke-dual.md`](deploy/docs/mcp-invoke-dual.md) · [`services/mcp-invoke/`](services/mcp-invoke/) · `deploy/k8s/mcp-invoke/` · `deploy/k8s/mcp-invoke-rpc/` · `check-mcp-invoke-dual.sh`
 - [x] `aura.rpc.control.resolve` 브리지 minReplicas ≥ 2 — [`deploy/docs/control-resolve-bridge.md`](deploy/docs/control-resolve-bridge.md) · [`services/control/`](services/control/) · `deploy/k8s/control-resolve/` · `check-control-resolve-bridge.sh`
@@ -286,6 +293,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 - [x] 공유 Function + cfg별 에이전트 — `system_prompt`·툴 allowlist·서브에이전트 깊이 2 · 스트림 `agent` (§1 #18)
 - [x] MCP 코드·cfg 선별 — HTTP / 서명 factory / `mcp_backend_missing` (§1 #12)
 - [x] 번들 GetObject + Pod LRU — `aura-content` · agent/mcp 기본 `loadBundle` · **RustFS 단독** (`deploy/k8s/rustfs/` · `rustfs/rustfs:1.0.3`) · `check-object-store-rustfs.sh` ([`services/object-store/DESIGN.md`](services/object-store/DESIGN.md))
+- [x] createAgent → **LLM Gateway(ollama lab)** + MCP tool 스트림(Node/Python 패리티 · archive 재빌드)
 - [~] (후속) — `rust-env` 핫패스 PoC · `custom-env`
 
 **성공 기준**
@@ -424,19 +432,42 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 
 ---
 
+## Chat UI — Gateway invoke+SSE SPA
+
+**목표**: 테넌트 대화형 SPA가 Gateway `invoke`+SSE만으로 턴을 소비한다. Admin Chat 탭·별도 Deployment 비채택.
+
+**작업**
+
+- [x] 계약·문서 — [`deploy/docs/chat-ui.md`](deploy/docs/chat-ui.md) · ARCHITECTURE §1 #13 · `check-chat-ui.sh`
+- [x] `services/chat-ui` SPA — Vite+React+TS · admin-ui 스택 정렬 · `base=/chat/`
+- [x] admin-ui nginx bake — `/chat/` + `/agent/`(SSE `proxy_buffering off`) · `/v1` 카탈로그 읽기
+- [x] 선행 게이트 — Gateway lab E2E **live SSE** PASS (`stream_pump_deferred_to_canary` FAIL)
+- [x] prod 셸 — Settings(localStorage) · active agent 픽커(빈 목록=Send 비활성) · 비보안 HTTP `newId()` 폴백
+- [~] (후속) — Gateway cancel RPC · OIDC · assistant-ui
+
+**성공 기준**
+
+- 브라우저 → Gateway만; Admin Chat 탭 없음; soft-skip SSE로 Chat live 검증 금지.
+- active agent 없으면 전송 불가 · 시크릿/소스 쓰기 UI 없음.
+
+**Non-goals:** OpenAI façade · 별도 `aura/chat-ui` Deployment · Admin Chat 기능 · source activate/retire.
+
+---
+
 ## 플랫폼 서비스 Rust 전환 (계획 · 구현 후속)
 
 **목표**: 플랫폼 핫패스·메모리 파이프라인을 Rust로. **테넌트 AI 번들·Admin UI는 Node/Python 유지.** Object Store(**RustFS 단독** · Garage 제거 완료)는 **별 인프라 트랙**(서비스 코드 Rust와 축 분리).
 
-**현황 요약 (2026-11-28 · orbstack lab)**
+**현황 요약 (2026-11-29 · orbstack lab)**
 
 | 축 | 상태 |
 |----|------|
 | Phase 0–1 | **완료** (workspace·CI·브리지 코드 + prod cutover) |
 | Phase 2–5 | **로컬 패리티 완료** (`cargo test` · Gateway **8** · LLM Gateway **11** 등) |
-| Deployment cutover | Gateway · LLM · control-admin · nats-rpc/task-bridge → `*:local`(Rust) **replicas=2** · Node RS **desired=0** · OrbStack logo LABEL |
-| Fission Function | `memory_*`(Deployment 전환분 제외) · `agent/mcp-invoke` = **Node/Python 유지** · Rust Function/`custom` 이미지 **미배선** |
-| control resolve/admin | resolve **Rust Deployment** `:local` · SELECT SQL(`pooler_select`) · lab bin StubPooler · **sqlx DSN=후속** · admin Node live / Rust stub |
+| Deployment cutover | Gateway · LLM · control-admin · nats-rpc/task-bridge · memory-{capture,recall,batch} · control-resolve · compliance-erase → Rust `:local` · Node RS **desired=0** |
+| Fission Function | 잔여=`agent/mcp-invoke` **Node/Python만** · Rust Function/`custom` 이미지 **미배선** |
+| control resolve/admin | resolve **Rust** · `pooler_select` SQL · StubPooler/RecordingClient · **sqlx DSN=후속** · admin live 경로 있음 |
+| memory SQL | store/embed/consolidate/graph **실 SQL + RecordingClient** · **live sqlx=후속** |
 | sqlx | Phase 3–5 **후순위**(단위/가드 우선 · live Pooler DSN 본배선 후속) |
 | Strangler 문서 | shadow→canary→cutover→deprecate→롤백 · lab `check-*.sh` 목록 **보강됨** · Function live canary **실행 범위 밖** |
 
@@ -445,7 +476,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 - [x] `nats-rpc-bridge` · `nats-task-bridge` — 코드 패리티 + **prod cutover** (`:local` Rust ×2 · logo LABEL)
 - [x] Gateway · LLM Gateway — 로컬 패리티(Gateway 8 · LLM 11) + **prod cutover**
 - [x] `svc-control` — resolve/admin **코드 패리티** · control-admin **prod cutover** · resolve SELECT SQL(`pooler_select`) · sqlx DSN=후속
-- [x] **`memory_capture` / `svc-memory`** — **rs 가드·envelope·subject 패리티만** (Function 이미지·live PG/S3 미배선)
+- [x] **`memory_capture` / `svc-memory`** — Rust Deployment + **실 SQL**(store/embed/promote/graph · RecordingClient) · live sqlx/S3=후속
 - [x] `agent_invoke` / `mcp_invoke` **오케스트레이터 rs만** — factory/`createAgent`/워커 Node/Python · Function cutover **미실시**
 
 **비범위**
@@ -498,7 +529,7 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 **Phase 5 (invoke 셸)** — 오케스트레이터만
 
 - [x] `agent-invoke/rs` · `mcp-invoke/rs` — envelope · allowlist · checkpoints GUC · Node/Python 워커 유지 (**로컬 패리티**)
-- [-] Rust orch Function 이미지 · lab canary/cutover — **won't-do** (agent/mcp Function은 **Node/Python 유지** · 2026-11-29)
+- [-] Rust orch Function 이미지 · lab canary/cutover — **won't-do** (agent/mcp Function = **Node/Python 유지** · Eric 2026-11-29 · factory `ba106d9e`)
 - [ ] Function live `check-agent-invoke.sh` / `check-mcp-invoke-dual.sh` canary 창 (**문서 보강 · 실행 범위 밖**)
 
 **Strangler 후반 (문서)**
@@ -508,15 +539,16 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 
 **성공 기준**
 
-- **즉시(충족):** subject/envelope/wire 불변 · workspace `cargo test`/`clippy` · Deployment 5종 Rust cutover · Object Store 트랙 비포함 · Admin UI/client/createAgent 미변경  
-- **후속:** live Pooler/sqlx · capture·memory Node 플랫폼 경로 제거 · Function live canary 창(문서·후속 티켓) — Function Rust 이미지/cutover는 **won't-do**
+- **즉시(충족):** subject/envelope/wire 불변 · workspace `cargo test`/`clippy` · platform Deployment Rust cutover(memory/control/compliance 포함) · Object Store 트랙 비포함 · Admin UI/테넌트 createAgent 유지  
+- **후속:** live Pooler/sqlx · Function live canary 문서/실행 — orch Rust Function 이미지/cutover는 **won't-do**
 
 ---
 
 ## 미결정
 
-- **메모리 본구현** — store/embed UPSERT · consolidate soft_close+insert · graph write **완료** (live sqlx=후속)
+- ~~**메모리 본구현**(store/embed UPSERT · consolidate · graph write)~~ — **완료**(2026-11-29 · RecordingClient) · **잔여=live sqlx/Pooler DSN**
 - ~~활성 임베딩 모델·version·dims(N) 실값~~ — **M1 고정** (`BAAI/bge-m3`/`1`/`1024` · [`deploy/docs/memory-embedding-active.md`](deploy/docs/memory-embedding-active.md))
+- ~~Gateway SSE soft-skip / Chat UI 선행~~ — **live SSE PASS**(2026-11-29) · Chat UI prod 셸 착수 완료
 - iterative_scan만으로 충분한지 vs T1/T2 승격 — **M1 픽스처 PASS**(공유+iterative_scan 유지; T1/T2=실패·KPI 시에만)
 - 그래프 `per_hop_limit` / `supernode_degree_cap` 운영 튜닝 — **M1 수치 고정**([`deploy/docs/memory-graph-traversal.md`](deploy/docs/memory-graph-traversal.md)) → **M4 부하 후 조정**
 - async 콜드스타트 p95 확정 수치 — **M0 측정 후**
