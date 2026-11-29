@@ -1,4 +1,6 @@
-//! aura-control-resolve — HTTP RPC for rpc-bridge (StubPooler until live sqlx).
+//! aura-control-resolve — HTTP RPC for rpc-bridge.
+//! Lab default: StubPooler / AURA_RESOLVE_STUB_*. Pooler SELECT SQL = `pooler_select`
+//! (RecordingClient). Live sqlx DSN connect = Phase 3 sqlx follow-up.
 
 use aura_control::{resolve_with_pooler, StubPooler};
 use axum::body::Bytes;

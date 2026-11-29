@@ -37,6 +37,10 @@ grep -q 'control.resolve.done' "$DOCS" || fail "docs must name control.resolve.d
 grep -q 'validate_resolve_request' "$CTRL/src/lib.rs" || fail "control lib must expose validate_resolve_request"
 grep -q 'resolve_with_pooler' "$CTRL/src/lib.rs" || fail "control lib must expose resolve_with_pooler"
 grep -q 'SET_TENANT_GUC_SQL' "$CTRL/src/lib.rs" || fail "control lib must keep SET_TENANT_GUC_SQL contract"
+[[ -f "$CTRL/src/pooler_select.rs" ]] || fail "missing pooler_select.rs (Pooler SELECT SQL)"
+grep -q 'FROM source_meta' "$CTRL/src/pooler_select.rs" || fail "pooler_select must SELECT source_meta"
+grep -q 'FROM user_meta' "$CTRL/src/pooler_select.rs" || fail "pooler_select must SELECT user_meta"
+grep -q 'RecordingClient' "$CTRL/src/pooler_select.rs" || fail "pooler_select must keep RecordingClient wire"
 
 (cd "$ROOT" && cargo test -p aura-control --lib --offline) || fail "aura-control lib tests failed"
 
