@@ -138,6 +138,47 @@ impl PgClient for RecordingClient {
                 "dims": params.get(6).cloned().unwrap_or(Value::Null)
             })]);
         }
+        if sql.contains("INSERT INTO memory_nodes") {
+            let entity_type = params
+                .get(1)
+                .and_then(|v| v.as_str())
+                .unwrap_or("entity");
+            let name = params.get(2).and_then(|v| v.as_str()).unwrap_or("name");
+            // Deterministic fake uuid from type+name for RecordingClient wiring.
+            let tag = format!("{entity_type}:{name}");
+            let mut sum: u128 = 0;
+            for (i, b) in tag.bytes().enumerate() {
+                sum = sum.wrapping_add((b as u128) << ((i % 15) * 8));
+            }
+            let id = format!(
+                "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+                (sum & 0xffff_ffff) as u32,
+                ((sum >> 32) & 0xffff) as u16,
+                ((sum >> 48) & 0xffff) as u16,
+                ((sum >> 64) & 0xffff) as u16,
+                sum & 0xffff_ffff_ffff
+            );
+            return Ok(vec![json!({
+                "id": id,
+                "entity_type": entity_type,
+                "name": name
+            })]);
+        }
+        if sql.contains("INSERT INTO memory_edges") {
+            return Ok(vec![json!({
+                "id": "dddddddd-dddd-dddd-dddd-dddddddddddd",
+                "source_node_id": params.get(1).cloned().unwrap_or(Value::Null),
+                "target_node_id": params.get(2).cloned().unwrap_or(Value::Null),
+                "relation_type": params.get(3).cloned().unwrap_or(Value::Null),
+                "valid_until": params.get(6).cloned().unwrap_or(Value::Null)
+            })]);
+        }
+        if sql.contains("UPDATE memory_edges") && sql.contains("valid_until = now()") {
+            return Ok(vec![json!({
+                "id": params.first().cloned().unwrap_or(Value::Null),
+                "valid_until": "2026-11-29T12:00:00.000Z"
+            })]);
+        }
         Ok(vec![])
     }
 }

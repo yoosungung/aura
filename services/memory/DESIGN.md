@@ -1,8 +1,8 @@
 # svc-memory (내부 설계)
 
 계약: [ARCHITECTURE.md](../../ARCHITECTURE.md) §1 #3–#5 · §2.1 · §3.2–§3.3 · §4.2 · §5 · §6.3.  
-일정: [ROADMAP.md](../../ROADMAP.md) M1–M2 (store/embed 모듈 · recall hybrid RRF) · M4 (consolidate/ttl/archive/object_gc **CronJob** · graph walk).  
-DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embedding-active.md`](../../deploy/docs/memory-embedding-active.md) · 가드: [`deploy/docs/memory-embed-guard-iterative-scan.md`](../../deploy/docs/memory-embed-guard-iterative-scan.md) · 승격: [`deploy/docs/memory-consolidate-promotion.md`](../../deploy/docs/memory-consolidate-promotion.md) · 그래프: [`deploy/docs/memory-graph-traversal.md`](../../deploy/docs/memory-graph-traversal.md) · TTL: [`deploy/docs/memory-ttl-drop.md`](../../deploy/docs/memory-ttl-drop.md).
+일정: [ROADMAP.md](../../ROADMAP.md) M1–M2 (store/embed 모듈 · recall hybrid RRF) · M4 (consolidate/ttl/archive/object_gc **CronJob** · graph walk · **graph write**).  
+DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embedding-active.md`](../../deploy/docs/memory-embedding-active.md) · 가드: [`deploy/docs/memory-embed-guard-iterative-scan.md`](../../deploy/docs/memory-embed-guard-iterative-scan.md) · 승격: [`deploy/docs/memory-consolidate-promotion.md`](../../deploy/docs/memory-consolidate-promotion.md) · 그래프 읽기: [`deploy/docs/memory-graph-traversal.md`](../../deploy/docs/memory-graph-traversal.md) · 그래프 쓰기: [`deploy/docs/memory-graph-write.md`](../../deploy/docs/memory-graph-write.md) · TTL: [`deploy/docs/memory-ttl-drop.md`](../../deploy/docs/memory-ttl-drop.md).
 
 **이 문서 범위:** `svc-memory` **store**/ **embed** **모듈**(capture in-process) + **recall**(sync Deployment) + **consolidate**/ **ttl**/ **archive**/ **object_gc**(**CronJob one-shot** · `aura/memory-batch` · 상시 Deployment 없음).  
 하드코드 런북: [`deploy/docs/memory-control-hardcode.md`](../../deploy/docs/memory-control-hardcode.md) (`erase≠object_gc`).  
@@ -196,7 +196,7 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 | `short_term` | HNSW 없이 `ORDER BY created_at DESC` · 선택 `session_id` · **tenant WHERE 동일 SQL** · 슬롯 예산 기본 4 |
 | BM25 | `content_tsv @@ plainto_tsquery` · `memory_type IN (episodic,long_term,semantic)` · tenant WHERE |
 | vector | `query_embedding` 있을 때만 · 활성 `model_key` · `(embedding::halfvec(N)) <=> q` · tenant WHERE **동일 SQL**(앱 post-filter 금지) |
-| graph | **walk** `graph-walk.js` — BM25/vector 시드 → 방어적 1–2홉(visited · per_hop_limit · supernode_degree_cap · 유효 predicate · out+in) · RRF 분기 weight 0.5 ([`memory-graph-traversal.md`](../../deploy/docs/memory-graph-traversal.md)) |
+| graph | **walk**(읽기) — BM25/vector 시드 → 방어적 1–2홉(visited · per_hop_limit · supernode_degree_cap · 유효 predicate · out+in) · RRF 분기 weight 0.5 ([`memory-graph-traversal.md`](../../deploy/docs/memory-graph-traversal.md) · `GRAPH_*` caps in `lib.rs`) |
 | fuse | RRF `k=60` · BM25+vector(+graph weight 0.5) → short_term 블록 앞 + hybrid 나머지 = `top_k` |
 
 `AURA_DATABASE_HOST`는 `aura-pg-pooler`만(RO pooler OK). Agent는 이 RPC만 사용한다(§1 #9).
@@ -205,10 +205,26 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 
 ---
 
+## Graph write (§1 #5 · §6.2.4 · M4)
+
+**정본:** [`deploy/docs/memory-graph-write.md`](../../deploy/docs/memory-graph-write.md)
+
+| 항목 | 규칙 |
+|------|------|
+| 소유 | `svc-memory` `graph` 모듈만 (`memory_nodes`/`memory_edges` INSERT·expire) |
+| SQL | `UPSERT_NODE_SQL` · `INSERT_EDGE_SQL` · `EXPIRE_EDGE_SQL`(`valid_until=now()`) |
+| 추출 | 구조화 `entities[]`/`edges[]` 또는 휴리스틱 `[[Type:Name]]` · `apply_entity_extraction` |
+| 핸들러 | `handle_graph_write_request` → `memory.graph_write.done` · `status: accepted` (RecordingClient; live sqlx=후속) |
+| walk | 한도 **불변** (depth≤2 · caps · visited) — write가 walk를 바꾸지 않음 |
+
+금지: agent/capture 인라인 SQL · Admin UI · walk 재구현.
+
+---
+
 ## 트랜잭션 헬퍼
 
 `aura-tenant-tx` / memory lib — `set_config('app.tenant_id', $1, true)` (sqlx 후속).  
-store·embed·consolidate·**recall** handler는 이 헬퍼만 경유한다(short_term embed skip 제외).
+store·embed·consolidate·graph·**recall** handler는 이 헬퍼만 경유한다(short_term embed skip 제외).
 
 ---
 
@@ -220,6 +236,7 @@ bash deploy/scripts/check-memory-capture.sh
 bash deploy/scripts/check-memory-recall.sh
 bash deploy/scripts/check-memory-ttl.sh
 bash deploy/scripts/check-memory-consolidate.sh
+bash deploy/scripts/check-memory-graph-write.sh
 bash deploy/scripts/check-memory-archive.sh
 bash deploy/scripts/check-object-store-orphan-gc.sh
 bash deploy/scripts/check-memory-control-hardcode.sh
@@ -233,5 +250,5 @@ docker build -f services/memory/Dockerfile.batch -t aura/memory-batch:local .
 
 ## 관련 링크
 
-- §2.1 Pooler · §3.2 store/embed/consolidate/ttl/object_gc · §3.3 recall subject · §5 승격 [`deploy/docs/memory-consolidate-promotion.md`](../../deploy/docs/memory-consolidate-promotion.md) · §6.2.2 TTL [`deploy/docs/memory-ttl-drop.md`](../../deploy/docs/memory-ttl-drop.md) · §6.2.4 graph [`deploy/docs/memory-graph-traversal.md`](../../deploy/docs/memory-graph-traversal.md) · 슈퍼노드 [`deploy/docs/memory-graph-supernode-fixture.md`](../../deploy/docs/memory-graph-supernode-fixture.md) · §6.3 hybrid · §8 `content_ref` [`deploy/docs/object-store-content-ref.md`](../../deploy/docs/object-store-content-ref.md) · 고아 GC [`deploy/docs/object-store-orphan-gc.md`](../../deploy/docs/object-store-orphan-gc.md) · Agent 주입 [`deploy/docs/agent-inject-contract.md`](../../deploy/docs/agent-inject-contract.md) · Pooler 스모크 [`deploy/docs/pg-pooler-smoke-plan.md`](../../deploy/docs/pg-pooler-smoke-plan.md)
-- ROADMAP M1 store · M2 embed · M2 recall RPC Warm · M2 «recall hybrid RRF» · M2 «Agent 주입 계약» · M2 «Object Store V2.1» · M2 «고아 GC V2.2» · M4 consolidate · M4 graph walk · M4 슈퍼노드 · M4 ttl · M4 archive · M4 object_gc
+- §2.1 Pooler · §3.2 store/embed/consolidate/ttl/object_gc · §3.3 recall subject · §5 승격 [`deploy/docs/memory-consolidate-promotion.md`](../../deploy/docs/memory-consolidate-promotion.md) · §6.2.2 TTL [`deploy/docs/memory-ttl-drop.md`](../../deploy/docs/memory-ttl-drop.md) · §6.2.4 graph walk [`deploy/docs/memory-graph-traversal.md`](../../deploy/docs/memory-graph-traversal.md) · graph write [`deploy/docs/memory-graph-write.md`](../../deploy/docs/memory-graph-write.md) · 슈퍼노드 [`deploy/docs/memory-graph-supernode-fixture.md`](../../deploy/docs/memory-graph-supernode-fixture.md) · §6.3 hybrid · §8 `content_ref` [`deploy/docs/object-store-content-ref.md`](../../deploy/docs/object-store-content-ref.md) · 고아 GC [`deploy/docs/object-store-orphan-gc.md`](../../deploy/docs/object-store-orphan-gc.md) · Agent 주입 [`deploy/docs/agent-inject-contract.md`](../../deploy/docs/agent-inject-contract.md) · Pooler 스모크 [`deploy/docs/pg-pooler-smoke-plan.md`](../../deploy/docs/pg-pooler-smoke-plan.md)
+- ROADMAP M1 store · M2 embed · M2 recall RPC Warm · M2 «recall hybrid RRF» · M2 «Agent 주입 계약» · M2 «Object Store V2.1» · M2 «고아 GC V2.2» · M4 consolidate · M4 graph walk · M4 graph write · M4 슈퍼노드 · M4 ttl · M4 archive · M4 object_gc

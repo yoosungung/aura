@@ -6,7 +6,7 @@
 구현: [`../../services/memory/recall/graph-walk.js`](../../services/memory/recall/graph-walk.js) · DESIGN: [`../../services/memory/DESIGN.md`](../../services/memory/DESIGN.md).
 
 **이 문서 범위:** 핫 경로 partial 인덱스 · 순회 가드 수치 · M4 walk 알고리즘·게이트.  
-**Non-goals:** embeddings/HNSW · TTL job · RRF 가중치 튜닝 · Soft-delete 이력 btree(선택) · live 클러스터 apply · `WITH RECURSIVE`.  
+**Non-goals:** embeddings/HNSW · TTL job · RRF 가중치 튜닝 · Soft-delete 이력 btree(선택) · live 클러스터 apply · `WITH RECURSIVE` · **그래프 쓰기**(→ [`memory-graph-write.md`](memory-graph-write.md)).  
 슈퍼노드 폭증 증명: [`memory-graph-supernode-fixture.md`](memory-graph-supernode-fixture.md).
 
 수치 출처: ARCHITECTURE §6.2.4 (기획 확정 초안 → M1 잠금). 운영 튜닝은 M4 부하 후 결정 로그 1행 + 이 문서·§6.2.4를 **같이** 고친다 — 여기서 새 숫자를 발명하지 않는다.

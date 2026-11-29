@@ -1,6 +1,7 @@
 //! svc-memory handlers — Phase 4 Rust cutover.
 //! memory_items / memory_embeddings INSERT/UPSERT live in `store` / `embed`;
-//! consolidate soft_close+insert_promoted in `promote`
+//! consolidate soft_close+insert_promoted in `promote`;
+//! memory_nodes/edges write in `graph`
 //! (RecordingClient / live sqlx follow-up).
 
 use aura_tenant_tx::SET_TENANT_GUC_SQL;
@@ -9,6 +10,7 @@ use serde_json::Value;
 pub mod batch_payload;
 pub mod capture;
 pub mod embed;
+pub mod graph;
 pub mod handlers;
 pub mod promote;
 pub mod store;
@@ -20,6 +22,8 @@ pub const STORE_TASK: &str = "aura.tasks.memory.store";
 pub const EMBED_TASK: &str = "aura.tasks.memory.embed";
 pub const RECALL_RPC: &str = "aura.rpc.memory.recall";
 pub const CONSOLIDATE_TASK: &str = "aura.tasks.memory.consolidate";
+/// Library/handler id for graph write (no separate CronJob — called from extract path).
+pub const GRAPH_WRITE_TASK: &str = "aura.tasks.memory.graph_write";
 pub const TTL_TASK: &str = "aura.tasks.memory.ttl";
 pub const ARCHIVE_TASK: &str = "aura.tasks.memory.archive";
 pub const OBJECT_GC_TASK: &str = "aura.tasks.memory.object_gc";
