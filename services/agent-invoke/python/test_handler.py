@@ -109,7 +109,26 @@ async def _json_request(payload: dict) -> Request:
 @pytest.mark.asyncio
 async def test_main_request_json_roundtrip(fixtures):
     req = await _json_request(fixtures["valid"])
-    resp = await main(req)
+
+    async def resolve(_req):
+        return {"runtime": "python", "cfg": {}, "source": {"entrypoint": "aura:createAgent"}}
+
+    async def publish_stream(_run_id, _frame):
+        return None
+
+    async def mcp_tool(_req):
+        return {"ok": True}
+
+    # Inject deps so main() does not open a live NATS connection in unit tests.
+    resp = await main(
+        req,
+        {
+            "resolve": resolve,
+            "publish_stream": publish_stream,
+            "mcp_tool": mcp_tool,
+            "llm_gateway_base_url": None,
+        },
+    )
     assert resp.media_type == "application/json"
     body = json.loads(resp.body.decode("utf-8"))
     assert body["type"] == "agent.invoke.done"
@@ -173,6 +192,117 @@ async def test_signed_bundle_run_turn_uses_cache(fixtures):
 
 
 @pytest.mark.asyncio
+async def test_signed_bundle_emits_stream_frames(fixtures):
+    """Bundle without publishStream still gets token + run.completed from the handler."""
+    src = (
+        "def factory(cfg, secrets_ref):\n"
+        "    async def runTurn(ctx):\n"
+        "        msg = (ctx.get('input') or {}).get('text') or ''\n"
+        "        return {'text': f'ack:{msg}'}\n"
+        "    return {'runTurn': runTurn}\n"
+    )
+    raw = src.encode("utf-8")
+    checksum = "sha256:" + hashlib.sha256(raw).hexdigest()
+    tenant = fixtures["valid"]["principal"]["tenant_id"]
+    frames: list[dict] = []
+
+    async def resolve(_req):
+        return {
+            "runtime": "python",
+            "cfg": {},
+            "source": {
+                "entrypoint": "main:factory",
+                "sig_uri": f"s3://aura-content/tenants/{tenant}/bundles/agent/demo/1/sig",
+                "checksum": checksum,
+                "bundle_uri": f"s3://aura-content/tenants/{tenant}/bundles/agent/demo/1/mod.py",
+            },
+        }
+
+    async def publish_stream(_run_id, frame):
+        frames.append(frame)
+
+    async def fetch(_url, _headers):
+        return {"status": 200, "body": raw}
+
+    task = dict(fixtures["valid"])
+    task["stream"] = True
+    task["input"] = {"text": "hi"}
+    out = await invoke_once(
+        task,
+        {
+            "resolve": resolve,
+            "publish_stream": publish_stream,
+            "object_fetch": fetch,
+            "object_endpoint": "http://garage.aura.svc.cluster.local:3900",
+            "object_region": "garage",
+            "object_access_key_id": "lab-access",
+            "object_secret_access_key": "lab-secret-not-for-logs",
+            "bundle_cache": BundleCache(),
+        },
+    )
+    assert out["ok"] is True
+    assert out["output"]["text"] == "ack:hi"
+    types = [f.get("type") for f in frames]
+    assert types[0] == "run.started"
+    assert "token" in types
+    assert types[-1] == "run.completed"
+    assert [f.get("text") for f in frames if f.get("type") == "token"] == ["ack:hi"]
+
+
+@pytest.mark.asyncio
+async def test_signed_bundle_does_not_duplicate_streamed_token(fixtures):
+    src = (
+        "def factory(cfg, secrets_ref):\n"
+        "    async def runTurn(ctx):\n"
+        "        pub = ctx.get('publishStream') or ctx.get('publish_stream')\n"
+        "        if callable(pub):\n"
+        "            await pub(ctx.get('run_id'), {'type': 'token', 'text': 'ack:hi'})\n"
+        "        return {'text': 'ack:hi'}\n"
+        "    return {'runTurn': runTurn}\n"
+    )
+    raw = src.encode("utf-8")
+    checksum = "sha256:" + hashlib.sha256(raw).hexdigest()
+    tenant = fixtures["valid"]["principal"]["tenant_id"]
+    frames: list[dict] = []
+
+    async def resolve(_req):
+        return {
+            "runtime": "python",
+            "cfg": {},
+            "source": {
+                "entrypoint": "main:factory",
+                "sig_uri": f"s3://aura-content/tenants/{tenant}/bundles/agent/demo/1/sig",
+                "checksum": checksum,
+                "bundle_uri": f"s3://aura-content/tenants/{tenant}/bundles/agent/demo/1/mod.py",
+            },
+        }
+
+    async def publish_stream(_run_id, frame):
+        frames.append(frame)
+
+    async def fetch(_url, _headers):
+        return {"status": 200, "body": raw}
+
+    task = dict(fixtures["valid"])
+    task["stream"] = True
+    out = await invoke_once(
+        task,
+        {
+            "resolve": resolve,
+            "publish_stream": publish_stream,
+            "object_fetch": fetch,
+            "object_endpoint": "http://garage.aura.svc.cluster.local:3900",
+            "object_region": "garage",
+            "object_access_key_id": "lab-access",
+            "object_secret_access_key": "lab-secret-not-for-logs",
+            "bundle_cache": BundleCache(),
+        },
+    )
+    assert out["ok"] is True
+    assert [f.get("text") for f in frames if f.get("type") == "token"] == ["ack:hi"]
+
+
+@pytest.mark.asyncio
 async def test_platform_marker_skips_get_object(fixtures):
     calls = {"n": 0}
 
@@ -185,7 +315,11 @@ async def test_platform_marker_skips_get_object(fixtures):
 
     out = await invoke_once(
         fixtures["valid"],
-        {"resolve": resolve, "object_fetch": fetch},
+        {
+            "resolve": resolve,
+            "object_fetch": fetch,
+            "llm_gateway_base_url": None,
+        },
     )
     assert out["ok"] is True
     assert calls["n"] == 0

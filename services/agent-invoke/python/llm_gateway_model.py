@@ -1,4 +1,4 @@
-"""LangChain-facing chat model that only talks to Aura LLM Gateway (§9.4).
+"""LangChain BaseChatModel that only talks to Aura LLM Gateway (§9.4).
 
 Parity with nodejs/llm-gateway-model.js. aura-auto re-sends X-Aura-Route-Pin (M5.1).
 """
@@ -6,8 +6,20 @@ Parity with nodejs/llm-gateway-model.js. aura-auto re-sends X-Aura-Route-Pin (M5
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
+
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
+from langchain_core.outputs import ChatGeneration, ChatResult
+from pydantic import Field, PrivateAttr
 
 AUTO_MODEL = "aura-auto"
 
@@ -35,7 +47,89 @@ create_llm_gateway_client = _client_mod.create_llm_gateway_client
 LlmEgressError = _client_mod.LlmEgressError
 
 
-class GatewayChatModel:
+def _to_openai_messages(messages: Sequence[BaseMessage]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        if isinstance(m, SystemMessage):
+            content = m.content if isinstance(m.content, str) else json.dumps(m.content)
+            out.append({"role": "system", "content": content})
+        elif isinstance(m, HumanMessage):
+            content = m.content if isinstance(m.content, str) else json.dumps(m.content)
+            out.append({"role": "user", "content": content})
+        elif isinstance(m, ToolMessage):
+            content = m.content if isinstance(m.content, str) else json.dumps(m.content)
+            out.append(
+                {
+                    "role": "tool",
+                    "content": content,
+                    "tool_call_id": getattr(m, "tool_call_id", None),
+                }
+            )
+        elif isinstance(m, AIMessage):
+            content = m.content if isinstance(m.content, str) else ("" if m.content is None else json.dumps(m.content))
+            row: dict[str, Any] = {"role": "assistant", "content": content}
+            tcs = getattr(m, "tool_calls", None) or []
+            if tcs:
+                row["tool_calls"] = [
+                    {
+                        "id": tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", f"call_{i}"),
+                        "type": "function",
+                        "function": {
+                            "name": tc.get("name") if isinstance(tc, dict) else getattr(tc, "name", "unknown"),
+                            "arguments": json.dumps(
+                                tc.get("args") if isinstance(tc, dict) else getattr(tc, "args", {}) or {}
+                            ),
+                        },
+                    }
+                    for i, tc in enumerate(tcs)
+                ]
+            out.append(row)
+        else:
+            out.append({"role": "user", "content": str(getattr(m, "content", m) or "")})
+    return out
+
+
+def _parse_tool_calls(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list) or not raw:
+        return []
+    parsed: list[dict[str, Any]] = []
+    for i, tc in enumerate(raw):
+        if not isinstance(tc, dict):
+            continue
+        fn = tc.get("function") if isinstance(tc.get("function"), dict) else tc
+        raw_args = fn.get("arguments") if isinstance(fn, dict) else None
+        args: Any = {}
+        if isinstance(raw_args, str):
+            try:
+                args = json.loads(raw_args or "{}")
+            except json.JSONDecodeError:
+                args = {"_raw": raw_args}
+        elif isinstance(raw_args, dict):
+            args = raw_args
+        elif isinstance(tc.get("args"), dict):
+            args = tc["args"]
+        parsed.append(
+            {
+                "id": tc.get("id") or f"call_{i}",
+                "name": (fn.get("name") if isinstance(fn, dict) else None) or tc.get("name") or "unknown",
+                "args": args,
+                "type": "tool_call",
+            }
+        )
+    return parsed
+
+
+class GatewayChatModel(BaseChatModel):
+    base_url: str
+    tenant_id: str
+    model_name: str = "aura-default"
+    max_tokens: int = 1024
+    bound_tools: list[Any] = Field(default_factory=list)
+    _aura_gateway: bool = True
+    _route_pin: str | None = PrivateAttr(default=None)
+    _client: Any = PrivateAttr(default=None)
+    _transport: Any = PrivateAttr(default=None)
+
     def __init__(
         self,
         *,
@@ -44,47 +138,126 @@ class GatewayChatModel:
         model: str = "aura-default",
         transport: Callable[[dict[str, Any]], Any] | None = None,
         route_pin: str | None = None,
+        bound_tools: list[Any] | None = None,
+        max_tokens: int = 1024,
+        **kwargs: Any,
     ):
         if not base_url or not isinstance(base_url, str):
             raise LlmEgressError("base_url_required")
         assert_function_llm_egress(base_url)
         if not tenant_id or not isinstance(tenant_id, str):
             raise LlmEgressError("tenant_id_required")
-        self._client = create_llm_gateway_client(base_url=base_url, transport=transport)
-        self.model = model or "aura-default"
-        self.tenant_id = tenant_id
-        self._aura_gateway = True
+        super().__init__(
+            base_url=base_url,
+            tenant_id=tenant_id,
+            model_name=model or "aura-default",
+            max_tokens=max_tokens,
+            bound_tools=list(bound_tools or []),
+            **kwargs,
+        )
+        self._transport = transport
         self._route_pin = str(route_pin) if route_pin else None
+        self._client = create_llm_gateway_client(base_url=base_url, transport=transport)
+        self._aura_gateway = True
+
+    @property
+    def _llm_type(self) -> str:
+        return "aura-llm-gateway"
 
     def get_route_pin(self) -> str | None:
         return self._route_pin
 
-    async def invoke(self, messages: list[Mapping[str, Any]] | None) -> dict[str, Any]:
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "GatewayChatModel":
+        return GatewayChatModel(
+            base_url=self.base_url,
+            tenant_id=self.tenant_id,
+            model=self.model_name,
+            transport=self._transport,
+            route_pin=self._route_pin,
+            bound_tools=list(tools or []),
+            max_tokens=self.max_tokens,
+        )
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        raise NotImplementedError("use async _agenerate")
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        openai_msgs = _to_openai_messages(messages)
         req: dict[str, Any] = {
             "tenant_id": self.tenant_id,
-            "model": self.model,
-            "messages": list(messages or []),
+            "model": self.model_name,
+            "messages": openai_msgs,
+            "max_tokens": self.max_tokens,
         }
-        if self.model == AUTO_MODEL and self._route_pin:
+        if self.bound_tools:
+            try:
+                from langchain_core.utils.function_calling import convert_to_openai_tool
+
+                req["tools"] = [convert_to_openai_tool(t) for t in self.bound_tools]
+            except Exception:
+                req["tools"] = [
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": getattr(t, "name", "tool"),
+                            "description": getattr(t, "description", "") or "",
+                            "parameters": {"type": "object", "properties": {}},
+                        },
+                    }
+                    for t in self.bound_tools
+                ]
+        if self.model_name == AUTO_MODEL and self._route_pin:
             req["route_pin"] = self._route_pin
         res = await self._client.chat_completions(req)
         body = res.get("body") if isinstance(res, dict) else None
         if (
-            self.model == AUTO_MODEL
+            self.model_name == AUTO_MODEL
             and isinstance(body, dict)
             and isinstance(body.get("aura"), dict)
             and isinstance(body["aura"].get("route"), dict)
             and body["aura"]["route"].get("tier")
         ):
             self._route_pin = str(body["aura"]["route"]["tier"])
-        choice = ""
+        choice: dict[str, Any] = {}
         if isinstance(body, dict):
             choices = body.get("choices")
-            if isinstance(choices, list) and choices:
-                msg = choices[0].get("message") if isinstance(choices[0], dict) else None
-                if isinstance(msg, dict) and isinstance(msg.get("content"), str):
-                    choice = msg["content"]
-        return {"content": choice, "raw": res}
+            if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                choice = choices[0]
+        msg = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+        content = msg.get("content") if isinstance(msg.get("content"), str) else ""
+        tool_calls = _parse_tool_calls(msg.get("tool_calls"))
+        ai = AIMessage(content=content, tool_calls=tool_calls)
+        return ChatResult(generations=[ChatGeneration(message=ai)])
+
+    async def invoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A003
+        # Preserve plain-message list used by older tests / gateway_direct callers.
+        if isinstance(input, list) and input and isinstance(input[0], Mapping):
+            converted: list[BaseMessage] = []
+            for row in input:
+                role = row.get("role")
+                content = row.get("content") or ""
+                if role == "system":
+                    converted.append(SystemMessage(content=str(content)))
+                elif role == "assistant":
+                    converted.append(AIMessage(content=str(content)))
+                else:
+                    converted.append(HumanMessage(content=str(content)))
+            result = await self._agenerate(converted)
+            msg = result.generations[0].message
+            return {"content": msg.content, "raw": None}
+        return await super().ainvoke(input, config=config, **kwargs)
 
 
 def create_gateway_chat_model(
@@ -94,6 +267,7 @@ def create_gateway_chat_model(
     model: str = "aura-default",
     transport: Callable[[dict[str, Any]], Any] | None = None,
     route_pin: str | None = None,
+    max_tokens: int = 1024,
 ) -> GatewayChatModel:
     return GatewayChatModel(
         base_url=base_url,
@@ -101,4 +275,5 @@ def create_gateway_chat_model(
         model=model,
         transport=transport,
         route_pin=route_pin,
+        max_tokens=max_tokens,
     )

@@ -34,7 +34,7 @@ def _allowlisted(spec: Any) -> bool:
     )
 
 
-def _bind_mcp(mcp_tool, principal, publish, run_id, stream, spec) -> dict[str, Any]:
+def _bind_mcp_plain(mcp_tool, principal, publish, run_id, stream, spec) -> dict[str, Any]:
     tool = spec["name"]
     server = spec["server"]
     version = spec["version"]
@@ -73,47 +73,167 @@ def _bind_mcp(mcp_tool, principal, publish, run_id, stream, spec) -> dict[str, A
         return out
 
     return {
+        "_aura_plain_mcp": True,
         "name": tool,
         "description": spec.get("description") or f"MCP {server}@{version} {tool}",
         "invoke": invoke,
     }
 
 
-def wrap_mcp_tools(mcp_tool, principal, publish, run_id, stream, allowlist) -> list[dict[str, Any]]:
-    if isinstance(allowlist, list):
+def _mcp_tool_schema(spec: dict[str, Any]):
+    from pydantic import BaseModel, Field
+
+    name = spec.get("name")
+    if name == "weather":
+
+        class WeatherArgs(BaseModel):
+            latitude: float = Field(description="Latitude")
+            longitude: float = Field(description="Longitude")
+            forecast_days: int | None = Field(default=None, ge=1, le=16)
+            timezone: str | None = None
+
+        return WeatherArgs
+    if name == "naver_search":
+
+        class NaverArgs(BaseModel):
+            query: str = Field(description="Search query")
+            display: int | None = Field(default=None, ge=1, le=100)
+            start: int | None = Field(default=None, ge=1)
+            sort: str | None = None
+
+        return NaverArgs
+
+    class Passthrough(BaseModel):
+        class Config:
+            extra = "allow"
+
+    return Passthrough
+
+
+def _bind_mcp_lc(mcp_tool, principal, publish, run_id, stream, spec):
+    from langchain_core.tools import StructuredTool
+
+    tool_name = spec["name"]
+    server = spec["server"]
+    version = spec["version"]
+    description = spec.get("description") or f"MCP {server}@{version} {tool_name}"
+
+    async def _run(**kwargs: Any) -> str:
+        args = kwargs if isinstance(kwargs, dict) else {}
+        if stream and publish:
+            await publish(run_id, {"type": "tool.started", "tool": tool_name, "server": server})
+        if callable(mcp_tool):
+            out = await mcp_tool(
+                {
+                    "action": "call",
+                    "server": server,
+                    "version": version,
+                    "tool": tool_name,
+                    "arguments": args,
+                    "principal": principal,
+                }
+            )
+        else:
+            out = {"ok": False, "error": "mcp_tool_required"}
+        if stream and publish:
+            await publish(
+                run_id,
+                {
+                    "type": "tool.finished",
+                    "tool": tool_name,
+                    "server": server,
+                    "summary": "error" if isinstance(out, dict) and out.get("ok") is False else "ok",
+                },
+            )
+        return out if isinstance(out, str) else __import__("json").dumps(out)
+
+    return StructuredTool.from_function(
+        coroutine=_run,
+        name=tool_name,
+        description=description,
+        args_schema=_mcp_tool_schema(spec),
+    )
+
+
+def wrap_mcp_tools(
+    mcp_tool,
+    principal,
+    publish,
+    run_id,
+    stream,
+    allowlist,
+    *,
+    prefer_lc: bool = True,
+) -> list[Any]:
+    # Legacy: no cfg.tools → plain mcp_tool so input.tool can override server/name/version.
+    if not isinstance(allowlist, list):
+        if not callable(mcp_tool):
+            return []
         return [
-            _bind_mcp(mcp_tool, principal, publish, run_id, stream, spec)
-            for spec in allowlist
-            if _allowlisted(spec)
+            _bind_mcp_plain(
+                mcp_tool,
+                principal,
+                publish,
+                run_id,
+                stream,
+                {
+                    "name": "mcp_tool",
+                    "server": "default",
+                    "version": "1.0.0",
+                    "description": "Call an MCP tool via aura.rpc.mcp.tool",
+                },
+            )
         ]
-    if not callable(mcp_tool):
+    specs = [spec for spec in allowlist if _allowlisted(spec)]
+    if not specs:
         return []
+    if prefer_lc:
+        try:
+            return [
+                _bind_mcp_lc(mcp_tool, principal, publish, run_id, stream, spec)
+                for spec in specs
+            ]
+        except Exception:
+            pass
     return [
-        _bind_mcp(
-            mcp_tool,
-            principal,
-            publish,
-            run_id,
-            stream,
-            {
-                "name": "mcp_tool",
-                "server": "default",
-                "version": "1.0.0",
-                "description": "Call an MCP tool via aura.rpc.mcp.tool",
-            },
-        )
+        _bind_mcp_plain(mcp_tool, principal, publish, run_id, stream, spec) for spec in specs
     ]
 
 
-def match_input_tool(tools: list[dict[str, Any]], tool_req: Any) -> dict[str, Any] | None:
+def match_input_tool(tools: list[Any], tool_req: Any) -> Any | None:
     if not isinstance(tool_req, dict) or not tools:
         return None
-    if len(tools) == 1 and tools[0].get("name") == "mcp_tool":
-        return tools[0]
+    first = tools[0]
+    first_name = first.get("name") if isinstance(first, dict) else getattr(first, "name", None)
+    if len(tools) == 1 and first_name == "mcp_tool":
+        return first
     name = tool_req.get("name") or tool_req.get("tool")
     for tool in tools:
-        if tool.get("name") == name:
+        tname = tool.get("name") if isinstance(tool, dict) else getattr(tool, "name", None)
+        if tname == name:
             return tool
+    return None
+
+
+async def _invoke_matched_tool(matched: Any, tool_req: dict[str, Any]) -> Any:
+    if matched is None:
+        return None
+    args = tool_req.get("arguments") if isinstance(tool_req.get("arguments"), dict) else tool_req
+    if isinstance(matched, dict) and callable(matched.get("invoke")):
+        return await matched["invoke"](
+            {
+                "tool": tool_req.get("name") or tool_req.get("tool"),
+                "server": tool_req.get("server") or "default",
+                "version": tool_req.get("version") or "1.0.0",
+                "arguments": args if isinstance(args, dict) else {},
+            }
+        )
+    invoke = getattr(matched, "ainvoke", None) or getattr(matched, "invoke", None)
+    if callable(invoke):
+        result = invoke(args if isinstance(args, dict) else {})
+        if isinstance(result, Awaitable):
+            return await result
+        return result
     return None
 
 
@@ -220,6 +340,11 @@ async def run_agent_turn(ctx: dict[str, Any], opts: dict[str, Any] | None = None
 
     cfg = ctx.get("cfg") if isinstance(ctx.get("cfg"), dict) else {}
     allowlist = cfg.get("tools") if isinstance(cfg.get("tools"), list) else None
+    create_agent_injected = "create_agent" in o or "create_agent" in ctx
+    create_agent = o.get("create_agent", ctx.get("create_agent"))
+    if create_agent is None:
+        create_agent = _try_load_create_agent()
+    # Injectable test doubles expect plain dict tools; live LangChain needs StructuredTool.
     tools = wrap_mcp_tools(
         ctx.get("mcp_tool"),
         ctx.get("principal"),
@@ -227,11 +352,8 @@ async def run_agent_turn(ctx: dict[str, Any], opts: dict[str, Any] | None = None
         ctx.get("run_id"),
         stream,
         allowlist,
+        prefer_lc=not create_agent_injected,
     ) + sub_agent_tools(ctx, stack, depth, o)
-
-    create_agent = o.get("create_agent", ctx.get("create_agent"))
-    if create_agent is None:
-        create_agent = _try_load_create_agent()
     system_prompt = cfg.get("system_prompt") or "You are an Aura agent."
     memory = ctx.get("memory_text") or ""
     if memory:
@@ -252,41 +374,48 @@ async def run_agent_turn(ctx: dict[str, Any], opts: dict[str, Any] | None = None
             route_pin=ctx.get("route_pin") or cfg.get("route_pin"),
         )
 
-    if not callable(create_agent):
+    # Parity with nodejs: offline stub when no injected agent and no Gateway model.
+    if not create_agent_injected and chat_model is None:
         return await _stub(ctx, tools, publish, system_prompt)
 
-    agent_obj = create_agent(
-        {
-            "model": chat_model if chat_model is not None else (cfg.get("model") or "aura-default"),
-            "tools": tools,
-            "system_prompt": system_prompt,
-            "name": agent,
-        }
-    )
     user_text = ""
     inp = ctx.get("input")
     if isinstance(inp, dict) and isinstance(inp.get("text"), str):
         user_text = inp["text"]
+
+    if not callable(create_agent):
+        return await _stub(ctx, tools, publish, system_prompt)
+
+    # LangChain create_agent is kwargs; injectable test doubles may take a single dict.
+    if create_agent_injected:
+        agent_obj = create_agent(
+            {
+                "model": chat_model if chat_model is not None else (cfg.get("model") or "aura-default"),
+                "tools": tools,
+                "system_prompt": system_prompt,
+                "name": agent,
+            }
+        )
+    else:
+        agent_obj = create_agent(
+            model=chat_model if chat_model is not None else (cfg.get("model") or "aura-default"),
+            tools=tools,
+            system_prompt=system_prompt,
+            name=agent,
+        )
     out = await _call_agent(agent_obj, user_text)
     text = ""
     if isinstance(out, dict):
         text = str(out.get("content") or out.get("text") or "")
+        if not text and isinstance(out.get("messages"), list) and out["messages"]:
+            last = out["messages"][-1]
+            text = str(getattr(last, "content", None) or (last.get("content") if isinstance(last, dict) else "") or "")
     elif isinstance(out, str):
         text = out
     if stream and text:
         await publish(ctx.get("run_id"), {"type": "token", "text": text})
     tool_req = inp.get("tool") if isinstance(inp, dict) else None
-    matched = match_input_tool(tools, tool_req)
-    tool_result = None
-    if matched:
-        tool_result = await matched["invoke"](
-            {
-                "tool": tool_req.get("name") or tool_req.get("tool"),
-                "server": tool_req.get("server") or "default",
-                "version": tool_req.get("version") or "1.0.0",
-                "arguments": tool_req.get("arguments") or {},
-            }
-        )
+    tool_result = await _invoke_matched_tool(match_input_tool(tools, tool_req), tool_req or {})
     return {"text": text, "toolResult": tool_result, "mode": "create_agent_invoke"}
 
 

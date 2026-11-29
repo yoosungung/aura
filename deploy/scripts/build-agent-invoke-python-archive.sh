@@ -10,6 +10,7 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
 cp "$SRC/handler.py" "$STAGE/"
+cp "$SRC/nats_deps.py" "$STAGE/" 2>/dev/null || true
 cp "$SRC/run_turn.py" "$STAGE/" 2>/dev/null || true
 cp "$SRC/bundle_turn.py" "$STAGE/" 2>/dev/null || true
 cp "$SRC/llm_gateway_model.py" "$STAGE/" 2>/dev/null || true
@@ -22,8 +23,13 @@ cp "$SRC/requirements.txt" "$STAGE/" 2>/dev/null || true
 # Fission python-fastapi-env entry: handler.main(request) (Function package.functionName).
 (
   cd "$STAGE"
-  if [[ "${BUILD_INSTALL_DEPS:-0}" == "1" ]] && [[ -f requirements.txt ]] && command -v pip3 >/dev/null 2>&1; then
-    pip3 install -r requirements.txt -t "$STAGE" >/dev/null 2>&1 || true
+  # Default: vendor nats-py only (storagesvc URL Package). full=requirements.txt · 0=sources only.
+  if [[ "${BUILD_INSTALL_DEPS:-nats}" != "0" ]] && command -v pip3 >/dev/null 2>&1; then
+    if [[ "${BUILD_INSTALL_DEPS:-nats}" == "full" ]] && [[ -f requirements.txt ]]; then
+      pip3 install -r requirements.txt -t "$STAGE" >/dev/null
+    else
+      pip3 install 'nats-py>=2.16,<3' -t "$STAGE" >/dev/null
+    fi
   fi
   rm -f "$OUT"
   zip -qr "$OUT" .

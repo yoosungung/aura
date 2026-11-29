@@ -155,11 +155,87 @@ pub struct SubmitResult {
     pub version: String,
 }
 
+/// Task-bridge routing stamp from `control.resolve.done` (not client-supplied).
+#[derive(Debug, Clone)]
+pub struct ResolvedRuntime {
+    pub runtime: String,
+    pub function: Option<String>,
+}
+
+pub const RPC_CONTROL_RESOLVE: &str = "aura.rpc.control.resolve";
+
+/// Extract `runtime` (+ optional `function` for custom) from control.resolve response.
+pub fn runtime_stamp_from_resolve(done: &Value) -> Result<ResolvedRuntime, GatewayError> {
+    match done.get("type").and_then(|t| t.as_str()) {
+        Some("control.resolve.done") => {
+            let runtime = done
+                .get("runtime")
+                .and_then(|v| v.as_str())
+                .unwrap_or("nodejs");
+            if !matches!(runtime, "nodejs" | "python" | "custom") {
+                return Err(GatewayError::bad(
+                    &format!("unsupported_runtime:{runtime}"),
+                    400,
+                ));
+            }
+            let function = done
+                .get("function")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if runtime == "custom" && function.is_none() {
+                return Err(GatewayError::bad("custom_function_required", 400));
+            }
+            Ok(ResolvedRuntime {
+                runtime: runtime.to_string(),
+                function,
+            })
+        }
+        Some("control.resolve.error") => {
+            let err = done
+                .get("error")
+                .and_then(|e| e.as_str())
+                .unwrap_or("resolve_error");
+            let status = if err == "source_not_found" || err == "source_not_active" {
+                404
+            } else {
+                400
+            };
+            Err(GatewayError::bad(err, status))
+        }
+        _ => Err(GatewayError::bad("resolve_invalid_response", 502)),
+    }
+}
+
+pub fn build_resolve_request(principal: &Principal, agent: &str, version: &str) -> Value {
+    json!({
+        "tenant_id": principal.tenant_id,
+        "kind": "agent",
+        "name": agent,
+        "version": version,
+        "principal": { "id": principal.id, "tenant_id": principal.tenant_id },
+    })
+}
+
 pub async fn submit_agent_invoke(
     body: &Value,
     principal: &Principal,
     registry: &RunRegistry,
     rate_limiter: &TenantRateLimiter,
+    publish_task: impl FnOnce(String, Value) -> Result<(), String>,
+) -> Result<SubmitResult, GatewayError> {
+    submit_agent_invoke_with_runtime(body, principal, registry, rate_limiter, None, publish_task)
+        .await
+}
+
+/// Stamp task `runtime` for task-bridge (`nodejs`|`python`|`custom`).
+/// Prefer `control.resolve`; `None` defaults to `nodejs` (unit tests).
+pub async fn submit_agent_invoke_with_runtime(
+    body: &Value,
+    principal: &Principal,
+    registry: &RunRegistry,
+    rate_limiter: &TenantRateLimiter,
+    resolved: Option<&ResolvedRuntime>,
     publish_task: impl FnOnce(String, Value) -> Result<(), String>,
 ) -> Result<SubmitResult, GatewayError> {
     validate_principal(Some(principal))?;
@@ -173,7 +249,7 @@ pub async fn submit_agent_invoke(
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| GatewayError::bad("version_required", 400))?;
-    for forbidden in ["bundle", "bundle_uri", "cfg", "config", "secrets"] {
+    for forbidden in ["bundle", "bundle_uri", "cfg", "config", "secrets", "runtime", "function"] {
         if body.get(forbidden).is_some() {
             return Err(GatewayError::bad("identifiers_only", 400));
         }
@@ -199,16 +275,30 @@ pub async fn submit_agent_invoke(
         .get("stream")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
-    let task = json!({
+    let (runtime, function) = match resolved {
+        Some(r) => (r.runtime.as_str(), r.function.as_deref()),
+        None => ("nodejs", None),
+    };
+    if !matches!(runtime, "nodejs" | "python" | "custom") {
+        rate_limiter.release(&principal.tenant_id, &run_id).await;
+        return Err(GatewayError::bad(
+            &format!("unsupported_runtime:{runtime}"),
+            400,
+        ));
+    }
+    let mut task = json!({
         "run_id": run_id,
         "agent": agent,
         "version": version,
         "input": body.get("input").cloned().unwrap_or_else(|| json!({})),
         "session_id": body.get("session_id").cloned().unwrap_or(Value::Null),
         "stream": stream,
-        "runtime": "nodejs",
+        "runtime": runtime,
         "principal": { "id": principal.id, "tenant_id": principal.tenant_id },
     });
+    if let Some(fn_name) = function {
+        task["function"] = json!(fn_name);
+    }
 
     if let Err(e) = publish_task(TASK_AGENT_INVOKE.to_string(), task) {
         rate_limiter.release(&principal.tenant_id, &run_id).await;
@@ -231,7 +321,28 @@ pub async fn handle_submit_http(
     rate_limiter: &TenantRateLimiter,
     publish_task: impl FnOnce(String, Value) -> Result<(), String>,
 ) -> (u16, Value) {
-    match submit_agent_invoke(body, principal, registry, rate_limiter, publish_task).await {
+    handle_submit_http_with_runtime(body, principal, registry, rate_limiter, None, publish_task)
+        .await
+}
+
+pub async fn handle_submit_http_with_runtime(
+    body: &Value,
+    principal: &Principal,
+    registry: &RunRegistry,
+    rate_limiter: &TenantRateLimiter,
+    resolved: Option<&ResolvedRuntime>,
+    publish_task: impl FnOnce(String, Value) -> Result<(), String>,
+) -> (u16, Value) {
+    match submit_agent_invoke_with_runtime(
+        body,
+        principal,
+        registry,
+        rate_limiter,
+        resolved,
+        publish_task,
+    )
+    .await
+    {
         Ok(out) => (
             202,
             json!({

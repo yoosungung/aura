@@ -34,8 +34,8 @@ Egress NP: [`deploy/docs/egress-block-verify.md`](../../deploy/docs/egress-block
 | `GET` | `/v1/billing/usage` | 테넌트별 tokens/`cost_usd` 집계 |
 
 헤더: `X-Aura-Tenant-Id` (chat 필수). 선택 `X-Aura-Route-Pin: simple|medium|complex` (하향 금지).  
-본문: `{ model, messages[] }` (OpenAI chat 최소).  
-성공 chat 응답에 `aura.fallback_used` · `aura.attempts[]` · (`aura-auto`면) `aura.route` 포함.
+본문: `{ model, messages[] }` (OpenAI chat 최소) · 선택 `tools` / `tool_choice` / `max_tokens`(tools 있으면 기본 1024).  
+성공 chat 응답에 `aura.fallback_used` · `aura.attempts[]` · (`aura-auto`면) `aura.route` · provider `tool_calls`/`finish_reason` 보존.
 
 ---
 
@@ -56,7 +56,11 @@ Egress NP: [`deploy/docs/egress-block-verify.md`](../../deploy/docs/egress-block
 
 | 경로 | 역할 |
 |------|------|
-| `src/` (`aura-llm-gateway`) | HTTP · aura-auto · Fallback · billing stub · `parity_tests.rs` |
+| `src/lib.rs` | `chat_completions` · Fallback · billing · circuit · rate limit |
+| `src/providers.rs` | ConfigMap `providers.json` → `OpenAiCompatProvider`(ollama/…) · stub fallback |
+| `src/router.rs` | `aura-auto` 휴리스틱 · pin 하향 금지 |
+| `src/main.rs` | axum HTTP · `AURA_LLM_PROVIDERS_FILE` 로드 |
+| `src/parity_tests.rs` | Node selftest 패리티 |
 | `clients/client.js` / `clients/client.py` | Function egress 가드 · `chatCompletions` / `chat_completions` · `X-Aura-Route-Pin` |
 
 기본 쿼터: rate **20**/s · burst **40** (`DEFAULT_RATE_PER_SEC` / `DEFAULT_BURST`).  

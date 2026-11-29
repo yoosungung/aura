@@ -14,7 +14,8 @@
 
 | 항목 | 값 |
 |------|-----|
-| 역할 | 쿼터 검사 후 제출 수락 → `run_id` → `aura.tasks.agent.invoke` publish; Core `aura.stream.<run_id>` → SSE/WS |
+| 역할 | 쿼터 검사 → `aura.rpc.control.resolve`로 **`runtime` stamp** → `run_id` → `aura.tasks.agent.invoke` publish; Core `aura.stream.<run_id>` → SSE/WS |
+| 라우팅 | task `runtime`=`resolve.runtime` (`nodejs`\|`python`\|`custom`) — 클라이언트 `runtime`/`function` 거부 · task-bridge Function 매핑 |
 | 실행 계급 | **상시** Deployment · **ns `aura`** (lab `replicas: 1`; HA ≥2). Fission MQT / scale-to-zero **금지** |
 | 이미지 | `aura/gateway:local` · Rust distroless · `dev.orbstack.icon` |
 | PG | **없음** |

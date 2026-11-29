@@ -90,6 +90,7 @@ async fn submit_publish_and_identifiers_only() {
     assert_eq!(published.len(), 1);
     assert_eq!(published[0].0, TASK_AGENT_INVOKE);
     assert_eq!(published[0].1["run_id"], out.run_id);
+    assert_eq!(published[0].1["runtime"], "nodejs");
 
     let err = submit_agent_invoke(
         &json!({"agent":"a","version":"1","bundle":{"uri":"x"}}),
@@ -101,6 +102,58 @@ async fn submit_publish_and_identifiers_only() {
     .await
     .unwrap_err();
     assert_eq!(err.message, "identifiers_only");
+
+    let client_runtime = submit_agent_invoke(
+        &json!({"agent":"a","version":"1","runtime":"python"}),
+        &p,
+        &reg,
+        &lim,
+        |_s, _t| Ok(()),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(client_runtime.message, "identifiers_only");
+}
+
+#[tokio::test]
+async fn submit_stamps_resolve_runtime_python() {
+    let reg = RunRegistry::new();
+    let kv = Arc::new(MemoryKv::new());
+    let lim = limiter(kv, Limits::default(), 1_700_000_000_000);
+    let p = principal("user-1", "tenant-a");
+    let resolved = runtime_stamp_from_resolve(&json!({
+        "type": "control.resolve.done",
+        "runtime": "python",
+        "source": { "runtime": "python" },
+    }))
+    .unwrap();
+    assert_eq!(resolved.runtime, "python");
+
+    let mut published = Vec::new();
+    let out = submit_agent_invoke_with_runtime(
+        &json!({"agent":"research-agent","version":"1-python","input":{"text":"hi"}}),
+        &p,
+        &reg,
+        &lim,
+        Some(&resolved),
+        |subject, task| {
+            published.push((subject, task));
+            Ok(())
+        },
+    )
+    .await
+    .unwrap();
+    assert!(is_uuid_v7(&out.run_id));
+    assert_eq!(published[0].1["runtime"], "python");
+    assert!(published[0].1.get("function").is_none());
+
+    let not_found = runtime_stamp_from_resolve(&json!({
+        "type": "control.resolve.error",
+        "error": "source_not_found",
+    }))
+    .unwrap_err();
+    assert_eq!(not_found.message, "source_not_found");
+    assert_eq!(not_found.status, 404);
 }
 
 #[tokio::test]

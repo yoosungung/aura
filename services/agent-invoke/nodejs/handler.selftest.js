@@ -5,16 +5,65 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const {
-  createMemoryKv,
-  createTenantRateLimiter,
-} = require('../../gateway/rate-limit');
-const {
   validateInvokeTask,
   packRecallItems,
   estimateTokens,
   buildStreamSubject,
+  resolveLlmGatewayBaseUrl,
+  DEFAULT_LLM_GATEWAY_URL,
   invokeOnce,
 } = require('./handler');
+
+/** Local stub — gateway rate-limit JS was removed with Rust cutover. */
+function createMemoryKv() {
+  const m = new Map();
+  return {
+    async get(k) {
+      return m.has(k) ? m.get(k) : null;
+    },
+    async put(k, v) {
+      m.set(k, v);
+    },
+  };
+}
+
+function createTenantRateLimiter(opts) {
+  const o = opts || {};
+  const kv = o.kv || createMemoryKv();
+  const limits = o.limits || { ratePerSec: 1, burst: 1, maxInflight: 1 };
+  const now = typeof o.now === 'function' ? o.now : () => Date.now();
+  async function load(tenant) {
+    const raw = await kv.get(`rl:${tenant}`);
+    if (raw && typeof raw === 'object') return raw;
+    return { tokens: limits.burst, runs: {}, updatedAt: now() };
+  }
+  async function save(tenant, st) {
+    await kv.put(`rl:${tenant}`, st);
+  }
+  async function tryAcquire(tenant, runId) {
+    const st = await load(tenant);
+    st.runs = st.runs || {};
+    if (st.runs[runId]) return { ok: true };
+    const inflightN = Object.keys(st.runs).length;
+    if (st.tokens < 1) {
+      return { ok: false, error: 'rate_limited', status: 429 };
+    }
+    if (inflightN >= limits.maxInflight) {
+      return { ok: false, error: 'max_inflight_exceeded', status: 429 };
+    }
+    st.tokens -= 1;
+    st.runs[runId] = true;
+    st.updatedAt = now();
+    await save(tenant, st);
+    return { ok: true };
+  }
+  async function ensureAdmitted(tenant, runId) {
+    const st = await load(tenant);
+    if (st.runs && st.runs[runId]) return { ok: true };
+    return tryAcquire(tenant, runId);
+  }
+  return { tryAcquire, ensureAdmitted };
+}
 
 async function main() {
   const src = fs.readFileSync(path.join(__dirname, 'handler.js'), 'utf8');
@@ -86,6 +135,9 @@ async function main() {
   assert.ok(packed.episodic.length >= 1);
   assert.ok(packed.long_term_semantic.length >= 1);
   assert.ok(estimateTokens('abcd') >= 1);
+  assert.strictEqual(resolveLlmGatewayBaseUrl({}), undefined);
+  assert.strictEqual(resolveLlmGatewayBaseUrl({ llmGatewayBaseUrl: null }), null);
+  assert.ok(DEFAULT_LLM_GATEWAY_URL.includes('aura-llm-gateway'));
 
   const frames = [];
   const rpcCalls = { resolve: 0, recall: 0, mcp: 0 };
@@ -105,6 +157,8 @@ async function main() {
       },
     },
     {
+      // Offline: no live Gateway — keep createAgent stub loop.
+      llmGatewayBaseUrl: null,
       resolve: async (req) => {
         rpcCalls.resolve += 1;
         assert.strictEqual(req.kind, 'agent');
@@ -148,7 +202,8 @@ async function main() {
   assert.strictEqual(done.payload.agent, 'demo');
   assert.strictEqual(done.payload.version, '1.0.0');
   assert.ok(done.payload.output && typeof done.payload.output.text === 'string');
-  assert.strictEqual(rpcCalls.resolve, 1);
+  // agent resolve + mcpToolBound runtime resolve for input.tool.server
+  assert.strictEqual(rpcCalls.resolve, 2);
   assert.strictEqual(rpcCalls.recall, 1);
   assert.strictEqual(rpcCalls.mcp, 1);
   assert.strictEqual(capturePubs.length, 1);
@@ -257,8 +312,12 @@ async function main() {
         principal: { id: 'u', tenant_id: 't2' },
       }),
     },
+    // Offline: disable cluster LLM Gateway default + NATS capture on Fission entry.
+    llmGatewayBaseUrl: null,
     resolve: async () => ({ type: 'control.resolve.done', cfg: {}, secrets_ref: null }),
     recall: async () => ({ items: [{ memory_type: 'short_term', content: 'ctx' }] }),
+    mcpTool: async () => ({ ok: true }),
+    publishCapture: async () => {},
     publishStream: async (_r, frame) => {
       httpFrames.push(frame);
     },
@@ -430,6 +489,58 @@ async function main() {
   assert.strictEqual(second.payload.output.text, 'bundle:two');
   assert.strictEqual(fetches, 1);
 
+  // Bundle that already streams a token must not be republished by the handler (chat-ui concat).
+  const streamJs =
+    'module.exports.factory = function factory() {' +
+    '  return { async runTurn(ctx) {' +
+    '    if (ctx.publishStream) await ctx.publishStream(ctx.run_id, { type: "token", text: "ack:hi" });' +
+    '    return { text: "ack:hi" };' +
+    '  } };' +
+    '};';
+  const streamBytes = Buffer.from(streamJs);
+  const streamChecksum =
+    'sha256:' + crypto.createHash('sha256').update(streamBytes).digest('hex');
+  const streamFrames = [];
+  await invokeOnce(
+    {
+      run_id: '019a0000-0000-7000-8000-0000000000b4',
+      agent: 'demo',
+      version: '1.0.0',
+      stream: true,
+      input: { text: 'hi' },
+      principal: { id: 'user-1', tenant_id: tenant },
+    },
+    {
+      resolve: async () => ({
+        type: 'control.resolve.done',
+        runtime: 'nodejs',
+        cfg: {},
+        source: {
+          entrypoint: 'main:factory',
+          sig_uri: 's3://aura-content/tenants/' + tenant + '/bundles/agent/demo/1/sig',
+          checksum: streamChecksum,
+          bundle_uri: bundleUri,
+        },
+      }),
+      recall: async () => ({ items: [] }),
+      mcpTool: async () => ({ ok: true }),
+      publishStream: async (_runId, frame) => {
+        streamFrames.push(frame);
+      },
+      objectFetch: async () => ({ status: 200, body: streamBytes }),
+      objectEndpoint: 'http://rustfs.aura.svc.cluster.local:9000',
+      objectRegion: 'us-east-1',
+      objectAccessKeyId: 'lab-access',
+      objectSecretAccessKey: 'lab-secret-not-for-logs',
+      bundleCache: createBundleCache(),
+    },
+  );
+  const tokenTexts = streamFrames
+    .filter((f) => f.type === 'token')
+    .map((f) => f.text);
+  assert.deepStrictEqual(tokenTexts, ['ack:hi']);
+  assert.strictEqual(streamFrames[streamFrames.length - 1].type, 'run.completed');
+
   let platformFetches = 0;
   const platform = await invokeOnce(
     {
@@ -441,6 +552,7 @@ async function main() {
       principal: { id: 'user-1', tenant_id: tenant },
     },
     {
+      llmGatewayBaseUrl: null,
       resolve: async () => ({
         runtime: 'nodejs',
         cfg: {},
@@ -460,6 +572,7 @@ async function main() {
   assert.strictEqual(platformFetches, 0);
 
   console.log('handler.selftest: PASS');
+  process.exit(0);
 }
 
 main().catch((err) => {

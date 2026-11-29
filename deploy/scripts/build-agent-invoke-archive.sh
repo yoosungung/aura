@@ -36,10 +36,18 @@ PY
 
 (
   cd "$STAGE"
-  # Opt-in: BUILD_INSTALL_DEPS=1 npm install into zip (large). Default = sources only.
+  # Default: vendor `nats` only (stream/resolve). full=package.json deps · 0=sources only.
+  # Package goes to storagesvc (URL), not CRD literal.
   INCLUDE_NM=0
-  if [[ "${BUILD_INSTALL_DEPS:-0}" == "1" ]] && [[ -f package.json ]] && command -v npm >/dev/null 2>&1; then
-    npm install --omit=dev --no-audit --no-fund
+  if [[ "${BUILD_INSTALL_DEPS:-nats}" != "0" ]] && command -v npm >/dev/null 2>&1; then
+    if [[ "${BUILD_INSTALL_DEPS:-nats}" == "full" ]]; then
+      npm install --omit=dev --no-audit --no-fund
+    else
+      mv package.json package.full.json
+      printf '%s\n' '{"name":"aura-agent-invoke","private":true,"type":"commonjs","main":"index.js","dependencies":{"nats":"^2.29.0"}}' >package.json
+      npm install --omit=dev --no-audit --no-fund
+      mv package.full.json package.json
+    fi
     INCLUDE_NM=1
   fi
   rm -f "$OUT"

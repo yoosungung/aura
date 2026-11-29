@@ -71,6 +71,10 @@ async function createNatsDeps(opts) {
         buildStreamSubject(runId),
         sc.encode(JSON.stringify(frame || {})),
       );
+      // Flush so Gateway SSE Core subscribers observe frames before HTTP returns.
+      if (typeof nc.flush === 'function') {
+        await nc.flush();
+      }
     },
     async publishCapture(envelope) {
       const js = nc.jetstream ? nc.jetstream() : null;

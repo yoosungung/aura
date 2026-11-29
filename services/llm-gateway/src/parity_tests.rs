@@ -139,7 +139,7 @@ fn fallback_on_primary_failure() {
     let providers: Vec<Box<dyn ChatProvider>> = vec![
         Box::new(FnProvider {
             id: "primary".into(),
-            f: Box::new(move |_m, _msgs| {
+            f: Box::new(move |_m, _msgs, _extras| {
                 p_calls.fetch_add(1, Ordering::SeqCst);
                 ProviderOutcome::Err {
                     code: "provider_error".into(),
@@ -149,7 +149,7 @@ fn fallback_on_primary_failure() {
         }),
         Box::new(FnProvider {
             id: "fallback".into(),
-            f: Box::new(move |model, _msgs| {
+            f: Box::new(move |model, _msgs, _extras| {
                 f_calls.fetch_add(1, Ordering::SeqCst);
                 ProviderOutcome::Ok(ProviderResponse {
                     id: "chatcmpl-fb".into(),
@@ -162,6 +162,8 @@ fn fallback_on_primary_failure() {
                     prompt_tokens: 2,
                     completion_tokens: 3,
                     provider: "fallback".into(),
+                    tool_calls: None,
+                    finish_reason: "stop".into(),
                 })
             }),
         }),
@@ -294,7 +296,7 @@ fn circuit_breaker_opens_after_failures() {
     let fc = Arc::clone(&fail_count);
     let providers: Vec<Box<dyn ChatProvider>> = vec![Box::new(FnProvider {
         id: "flaky".into(),
-        f: Box::new(move |_m, _msgs| {
+        f: Box::new(move |_m, _msgs, _extras| {
             fc.fetch_add(1, Ordering::SeqCst);
             ProviderOutcome::Err {
                 code: "provider_error".into(),
@@ -358,7 +360,7 @@ fn fallback_skips_open_circuit() {
     let providers: Vec<Box<dyn ChatProvider>> = vec![
         Box::new(FnProvider {
             id: "prim-open".into(),
-            f: Box::new(move |_m, _msgs| {
+            f: Box::new(move |_m, _msgs, _extras| {
                 p_calls.fetch_add(1, Ordering::SeqCst);
                 ProviderOutcome::Err {
                     code: "provider_error".into(),
@@ -368,7 +370,7 @@ fn fallback_skips_open_circuit() {
         }),
         Box::new(FnProvider {
             id: "fb-ok".into(),
-            f: Box::new(move |model, _msgs| {
+            f: Box::new(move |model, _msgs, _extras| {
                 f_calls.fetch_add(1, Ordering::SeqCst);
                 ProviderOutcome::Ok(ProviderResponse {
                     id: "ok".into(),
@@ -381,6 +383,8 @@ fn fallback_skips_open_circuit() {
                     prompt_tokens: 1,
                     completion_tokens: 1,
                     provider: "fb-ok".into(),
+                    tool_calls: None,
+                    finish_reason: "stop".into(),
                 })
             }),
         }),
@@ -410,4 +414,55 @@ fn fallback_skips_open_circuit() {
     );
     assert_eq!(fallback_calls.load(Ordering::SeqCst), 1);
     assert_eq!(res.body["aura"]["fallback_used"], true);
+}
+
+#[test]
+fn tools_forwarded_and_tool_calls_preserved() {
+    let billing = BillingStore::default();
+    let saw_tools = Arc::new(AtomicU32::new(0));
+    let saw = Arc::clone(&saw_tools);
+    let providers: Vec<Box<dyn ChatProvider>> = vec![Box::new(FnProvider {
+        id: "toolful".into(),
+        f: Box::new(move |_m, _msgs, extras| {
+            if extras.get("tools").and_then(|t| t.as_array()).map(|a| !a.is_empty()) == Some(true)
+            {
+                saw.fetch_add(1, Ordering::SeqCst);
+            }
+            ProviderOutcome::Ok(ProviderResponse {
+                id: "chatcmpl-tc".into(),
+                model: "gemma".into(),
+                content: "".into(),
+                prompt_tokens: 1,
+                completion_tokens: 1,
+                provider: "toolful".into(),
+                tool_calls: Some(json!([{
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name":"weather","arguments":"{\"latitude\":1.0}"}
+                }])),
+                finish_reason: "tool_calls".into(),
+            })
+        }),
+    })];
+    let res = chat_completions(
+        "t-tools",
+        &json!({
+            "model":"m",
+            "messages":[{"role":"user","content":"weather?"}],
+            "tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}]
+        }),
+        None,
+        &tiers(),
+        &providers,
+        &billing,
+        None,
+        None,
+    );
+    assert_eq!(res.status, 200);
+    assert_eq!(saw_tools.load(Ordering::SeqCst), 1);
+    assert_eq!(res.body["choices"][0]["finish_reason"], "tool_calls");
+    assert_eq!(
+        res.body["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+        "weather"
+    );
 }

@@ -12,13 +12,32 @@ need python3
 need zip
 need unzip
 
-apply_pkg_zip_literal() {
+# Fission default: zip → storagesvc → Package deployment.type=url (not CRD literal; ≤256Ki).
+STORAGESVC_URL="${STORAGESVC_URL:-http://storagesvc.fission.svc/v1/archive}"
+apply_pkg_zip_storagesvc() {
   local name="$1" env="$2" zip="$3" class="$4" svc="$5"
   [[ -f "$zip" ]] || { echo "FAIL: missing $zip" >&2; exit 1; }
-  python3 - "$name" "$env" "$zip" "$class" "$svc" <<'PY' | kubectl apply --server-side --force-conflicts -f -
-import sys, pathlib, base64
-name, env, zip_path, clazz, svc = sys.argv[1:6]
-lit = base64.b64encode(pathlib.Path(zip_path).read_bytes()).decode()
+  local sum id_json id url upod
+  sum="$(python3 - "$zip" <<'PY'
+import hashlib, pathlib, sys
+print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())
+PY
+)"
+  upod="aura-pkg-up-${name}-$$"
+  kubectl -n aura delete pod "$upod" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n aura run "$upod" --restart=Never --image="${AURA_CURL_IMAGE:-curlimages/curl:8.5.0}" \
+    --command -- sleep 120 >/dev/null
+  kubectl -n aura wait --for=condition=Ready "pod/$upod" --timeout=90s >/dev/null
+  kubectl -n aura cp "$zip" "$upod:/tmp/pkg.zip" >/dev/null
+  id_json="$(kubectl -n aura exec "$upod" -- sh -c \
+    "SZ=\$(wc -c </tmp/pkg.zip | tr -d ' '); curl -sS -X POST '$STORAGESVC_URL' -H \"X-File-Size: \$SZ\" -F \"uploadfile=@/tmp/pkg.zip;filename=${name}.zip\"")"
+  kubectl -n aura delete pod "$upod" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  id="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$id_json")"
+  [[ -n "$id" ]] || { echo "FAIL: storagesvc upload $name → $id_json" >&2; exit 1; }
+  url="${STORAGESVC_URL}?id=${id}"
+  python3 - "$name" "$env" "$url" "$sum" "$class" "$svc" <<'PY' | kubectl apply --server-side --force-conflicts -f -
+import sys
+name, env, url, checksum, clazz, svc = sys.argv[1:7]
 print(f"""apiVersion: fission.io/v1
 kind: Package
 metadata:
@@ -34,11 +53,14 @@ spec:
     name: {env}
     namespace: default
   deployment:
-    type: literal
-    literal: {lit}
+    type: url
+    url: {url}
+    checksum:
+      type: sha256
+      sum: {checksum}
 """)
 PY
-  echo "OK: package $name (zip literal)"
+  echo "OK: package $name (storagesvc url)"
 }
 
 echo "== build agent/mcp archives + hardcoded memory images =="
@@ -104,17 +126,17 @@ kubectl apply -f "$ROOT/deploy/k8s/agent-invoke-py/function.yaml"
 kubectl apply -f "$ROOT/deploy/k8s/mcp-invoke-py/function.yaml"
 kubectl apply -f "$ROOT/deploy/k8s/mcp-invoke-rpc-py/function.yaml"
 
-apply_pkg_zip_literal aura-agent-invoke aura-nodejs-async \
+apply_pkg_zip_storagesvc aura-agent-invoke aura-nodejs-async \
   "$ROOT/deploy/k8s/agent-invoke/archive.zip" async agent-invoke
-apply_pkg_zip_literal aura-mcp-invoke aura-nodejs-async \
+apply_pkg_zip_storagesvc aura-mcp-invoke aura-nodejs-async \
   "$ROOT/deploy/k8s/mcp-invoke/archive.zip" async mcp-invoke
-apply_pkg_zip_literal aura-mcp-invoke-rpc aura-nodejs-sync \
+apply_pkg_zip_storagesvc aura-mcp-invoke-rpc aura-nodejs-sync \
   "$ROOT/deploy/k8s/mcp-invoke-rpc/archive.zip" sync mcp-invoke
-apply_pkg_zip_literal aura-agent-invoke-py aura-python-async \
+apply_pkg_zip_storagesvc aura-agent-invoke-py aura-python-async \
   "$ROOT/deploy/k8s/agent-invoke-py/archive.zip" async agent-invoke
-apply_pkg_zip_literal aura-mcp-invoke-py aura-python-async \
+apply_pkg_zip_storagesvc aura-mcp-invoke-py aura-python-async \
   "$ROOT/deploy/k8s/mcp-invoke-py/archive.zip" async mcp-invoke
-apply_pkg_zip_literal aura-mcp-invoke-rpc-py aura-python-sync \
+apply_pkg_zip_storagesvc aura-mcp-invoke-rpc-py aura-python-sync \
   "$ROOT/deploy/k8s/mcp-invoke-rpc-py/archive.zip" sync mcp-invoke
 
 echo "== prune retired memory/control/compliance Fission CRDs =="

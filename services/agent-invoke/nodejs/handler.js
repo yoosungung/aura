@@ -14,6 +14,20 @@ const { createCheckpointStore } = require('./checkpoints');
 const { resolveAgentRunTurn } = require('./bundle-turn');
 
 const SHORT_TERM_ITEM_CAP = 4;
+/** Cluster default when Function CRD has no env (parity with NATS_URL default). */
+const DEFAULT_LLM_GATEWAY_URL =
+  'http://aura-llm-gateway.aura.svc.cluster.local:8080';
+
+/** deps/env only — cluster default is applied in the Fission entry (not invokeOnce). */
+function resolveLlmGatewayBaseUrl(deps) {
+  const d = deps || {};
+  if (Object.prototype.hasOwnProperty.call(d, 'llmGatewayBaseUrl')) {
+    return d.llmGatewayBaseUrl;
+  }
+  const fromEnv = process.env.AURA_LLM_GATEWAY_URL;
+  if (fromEnv && String(fromEnv).trim()) return String(fromEnv).trim();
+  return undefined;
+}
 
 /** Production injects shared KV limiter; local Package stub skips quota. */
 const noopRateLimiterStub = {
@@ -229,7 +243,14 @@ async function invokeOnce(task, deps) {
   }
 
   const stream = task.stream !== false;
-  const publishStream = d.publishStream || noopPublish;
+  const rawPublishStream = d.publishStream || noopPublish;
+  const streamSeen = { token: 0, toolStarted: 0 };
+  const publishStream = async (runId, frame) => {
+    const t = frame && frame.type;
+    if (t === 'token') streamSeen.token += 1;
+    if (t === 'tool.started') streamSeen.toolStarted += 1;
+    return rawPublishStream(runId, frame);
+  };
   const resolve = d.resolve;
   const recall = d.recall;
   const mcpTool = d.mcpTool;
@@ -370,7 +391,7 @@ async function invokeOnce(task, deps) {
       publishStream,
       mcpTool: mcpToolBound,
       resumeState,
-      llmGatewayBaseUrl: d.llmGatewayBaseUrl || process.env.AURA_LLM_GATEWAY_URL,
+      llmGatewayBaseUrl: resolveLlmGatewayBaseUrl(d),
       llmTransport: d.llmTransport,
       createAgent: d.createAgent,
       chatModel: d.chatModel,
@@ -405,8 +426,9 @@ async function invokeOnce(task, deps) {
     });
   }
 
-  // Bundle scaffolds that return toolResult without streaming frames still need MCP visibility on SSE.
-  if (stream && turnOut && turnOut.toolResult != null) {
+  // Bundle scaffolds that return toolResult/text without streaming still need SSE frames.
+  // Skip republish when the turn already emitted the same frame types (avoid chat-ui concat).
+  if (stream && turnOut && turnOut.toolResult != null && streamSeen.toolStarted === 0) {
     const tr = turnOut.toolResult;
     const toolName =
       (task.input && task.input.tool && (task.input.tool.name || task.input.tool.tool)) ||
@@ -428,7 +450,7 @@ async function invokeOnce(task, deps) {
       ok: !(tr && tr.ok === false),
     });
   }
-  if (stream && turnOut && turnOut.text) {
+  if (stream && turnOut && turnOut.text && streamSeen.token === 0) {
     await publishStream(task.run_id, { type: 'token', text: turnOut.text });
   }
 
@@ -490,6 +512,17 @@ module.exports = async function (context) {
     };
   }
 
+  const early = validateInvokeTask(task);
+  if (!early.ok) {
+    return {
+      status: 400,
+      body: JSON.stringify({
+        error: early.error,
+        type: 'agent.invoke.error',
+      }),
+    };
+  }
+
   const deps = {
     resolve: context && context.resolve,
     recall: context && context.recall,
@@ -498,7 +531,9 @@ module.exports = async function (context) {
     runTurn: context && context.runTurn,
     rateLimiter: context && context.rateLimiter,
     checkpoints: context && context.checkpoints,
-    llmGatewayBaseUrl: context && context.llmGatewayBaseUrl,
+    llmGatewayBaseUrl: Object.prototype.hasOwnProperty.call(context || {}, 'llmGatewayBaseUrl')
+      ? context.llmGatewayBaseUrl
+      : process.env.AURA_LLM_GATEWAY_URL || DEFAULT_LLM_GATEWAY_URL,
     llmTransport: context && context.llmTransport,
     createAgent: context && context.createAgent,
     chatModel: context && context.chatModel,
@@ -506,33 +541,40 @@ module.exports = async function (context) {
   };
 
   // Live NATS (Function CRD has no env field; default lab URL).
+  // Await connect eagerly so missing `nats` package falls into catch → stubs
+  // (lazy wrap used to throw mid-turn as 500 "Cannot find module 'nats'").
   {
     const natsUrl =
       process.env.NATS_URL || 'nats://nats.aura.svc.cluster.local:4222';
     try {
       const { createNatsDeps, createCapturePublisher } = require('./nats-deps');
-      if (!deps.resolve || !deps.mcpTool || !deps.publishStream || !deps.recall) {
+      const needRpc =
+        !deps.resolve || !deps.mcpTool || !deps.publishStream || !deps.recall;
+      if (needRpc) {
         if (!global.__auraNatsDepsPromise) {
           global.__auraNatsDepsPromise = createNatsDeps({ servers: natsUrl });
         }
-        const natsReady = global.__auraNatsDepsPromise;
-        const wrap =
-          (key) =>
-          async (...args) => {
-            const n = await natsReady;
-            return n[key](...args);
-          };
-        if (!deps.resolve) deps.resolve = wrap('resolve');
-        if (!deps.recall) deps.recall = wrap('recall');
-        if (!deps.mcpTool) deps.mcpTool = wrap('mcpTool');
-        if (!deps.publishStream) deps.publishStream = wrap('publishStream');
-      }
-      if (!deps.publishCapture) {
+        const n = await global.__auraNatsDepsPromise;
+        if (!deps.resolve) deps.resolve = (...args) => n.resolve(...args);
+        if (!deps.recall) deps.recall = (...args) => n.recall(...args);
+        if (!deps.mcpTool) deps.mcpTool = (...args) => n.mcpTool(...args);
+        if (!deps.publishStream) {
+          deps.publishStream = (...args) => n.publishStream(...args);
+        }
+        if (!deps.publishCapture) {
+          deps.publishCapture = (...args) => n.publishCapture(...args);
+        }
+      } else if (!deps.publishCapture) {
+        // Live Function: lazy JetStream capture. Offline tests inject publishCapture.
         deps.publishCapture = createCapturePublisher({ servers: natsUrl });
       }
     } catch (_) {
-      /* optional until NATS packaged in Function image */
+      global.__auraNatsDepsPromise = null;
+      /* optional until NATS packaged in Function archive (BUILD_INSTALL_DEPS=1) */
     }
+  }
+  if (!deps.publishCapture) {
+    deps.publishCapture = async () => {};
   }
 
   if (!deps.checkpoints && process.env.AURA_DATABASE_URL) {
@@ -587,6 +629,8 @@ module.exports.validateInvokeTask = validateInvokeTask;
 module.exports.packRecallItems = packRecallItems;
 module.exports.estimateTokens = estimateTokens;
 module.exports.buildStreamSubject = buildStreamSubject;
+module.exports.resolveLlmGatewayBaseUrl = resolveLlmGatewayBaseUrl;
+module.exports.DEFAULT_LLM_GATEWAY_URL = DEFAULT_LLM_GATEWAY_URL;
 module.exports.invokeOnce = invokeOnce;
 module.exports.ensureInvokeAdmitted = ensureInvokeAdmitted;
 module.exports.noopRateLimiterStub = noopRateLimiterStub;

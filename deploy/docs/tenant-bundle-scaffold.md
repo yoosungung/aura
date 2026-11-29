@@ -71,7 +71,8 @@ echo만으로는 tool schema·외부 HTTPS·에러 경로를 배우기 어렵다
 | agent-nodejs | [`scaffolds/agent-nodejs/README.md`](../../scaffolds/agent-nodejs/README.md) |
 | agent-python | [`scaffolds/agent-python/README.md`](../../scaffolds/agent-python/README.md) |
 
-권장 등록 순서(라이브 tool 경로): `naver-search`(+Overlay) → `weather` → `research-agent` (nodejs/python).
+권장 등록 순서(라이브 tool 경로): `naver-search`(+Overlay) → `weather` → `research-agent` (nodejs/python).  
+랩 스크립트 `register-scaffold-bundles.sh`의 research-agent는 **`aura:createAgent`**(플랫폼 LLM)로 등록한다. Admin에서 scaffold zip을 직접 올리면 README대로 `main:factory`(ack echo)가 된다.
 
 ## Commands (로컬 factory)
 

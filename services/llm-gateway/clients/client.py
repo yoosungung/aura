@@ -88,6 +88,12 @@ class LlmGatewayClient:
         }
         if r.get("stream") is not None:
             body["stream"] = r["stream"]
+        if r.get("tools") is not None:
+            body["tools"] = r["tools"]
+        if r.get("tool_choice") is not None:
+            body["tool_choice"] = r["tool_choice"]
+        if r.get("max_tokens") is not None:
+            body["max_tokens"] = r["max_tokens"]
         headers = {
             "content-type": "application/json",
             "x-aura-tenant-id": tenant_id,

@@ -1,8 +1,9 @@
 //! aura-gateway — HTTP surface with JetStream publish + Core SSE pump.
 
 use aura_gateway::{
-    authorize_ws, handle_submit_http, Limits, MemoryKv, Principal, RunRegistry,
-    TenantRateLimiter, TASK_AGENT_INVOKE,
+    authorize_ws, build_resolve_request, handle_submit_http_with_runtime,
+    runtime_stamp_from_resolve, Limits, MemoryKv, Principal, RunRegistry, TenantRateLimiter,
+    RPC_CONTROL_RESOLVE, TASK_AGENT_INVOKE,
 };
 use async_nats::jetstream;
 use axum::extract::{Path, State};
@@ -152,19 +153,73 @@ async fn ensure_run_pump(state: &AppState, run_id: &str, subject: &str) -> Arc<R
     hub
 }
 
+async fn resolve_runtime_stamp(
+    nats: &async_nats::Client,
+    principal: &Principal,
+    agent: &str,
+    version: &str,
+) -> Result<aura_gateway::ResolvedRuntime, (u16, Value)> {
+    let req = build_resolve_request(principal, agent, version);
+    let payload = Bytes::from(serde_json::to_vec(&req).unwrap_or_default());
+    let msg = nats
+        .send_request(
+            RPC_CONTROL_RESOLVE,
+            async_nats::Request::new()
+                .timeout(Some(Duration::from_secs(5)))
+                .payload(payload),
+        )
+        .await
+        .map_err(|e| {
+            (
+                502,
+                json!({ "error": format!("resolve_transport:{e}") }),
+            )
+        })?;
+    let done: Value = serde_json::from_slice(&msg.payload).map_err(|e| {
+        (
+            502,
+            json!({ "error": format!("resolve_decode:{e}") }),
+        )
+    })?;
+    runtime_stamp_from_resolve(&done).map_err(|e| (e.status, json!({ "error": e.message })))
+}
+
 async fn invoke(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
     Json(body): Json<Value>,
 ) -> (axum::http::StatusCode, Json<Value>) {
     let principal = principal_from(&headers);
+    let agent = body.get("agent").and_then(|v| v.as_str()).unwrap_or("");
+    let version = body.get("version").and_then(|v| v.as_str()).unwrap_or("");
+
+    let resolved = if let Some(nc) = state.nats.as_ref() {
+        if agent.is_empty() || version.is_empty() {
+            None
+        } else {
+            match resolve_runtime_stamp(nc, &principal, agent, version).await {
+                Ok(r) => Some(r),
+                Err((status, err)) => {
+                    return (
+                        axum::http::StatusCode::from_u16(status)
+                            .unwrap_or(axum::http::StatusCode::BAD_GATEWAY),
+                        Json(err),
+                    );
+                }
+            }
+        }
+    } else {
+        None
+    };
+
     let js = state.js.clone();
     let state_pump = state.clone();
-    let (status, out) = handle_submit_http(
+    let (status, out) = handle_submit_http_with_runtime(
         &body,
         &principal,
         &state.registry,
         &state.limiter,
+        resolved.as_ref(),
         move |subject, task| {
             let Some(js) = js else {
                 return Err("nats_unavailable".into());

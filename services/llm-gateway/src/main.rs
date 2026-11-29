@@ -1,30 +1,34 @@
-//! aura-llm-gateway — HTTP surface (Phase 2B). Live provider HTTP = canary follow-up.
+//! aura-llm-gateway — HTTP surface. Providers from ConfigMap `providers.json` (lab=ollama).
 //! Function clients stay at services/llm-gateway/clients/client.js · client.py.
 
 use aura_llm_gateway::{
-    chat_completions, BillingStore, LlmRateLimiter, StubProvider, DEFAULT_BURST,
-    DEFAULT_RATE_PER_SEC,
+    chat_completions, load_providers_file, BillingStore, LlmRateLimiter, ProviderCatalog,
+    DEFAULT_BURST, DEFAULT_RATE_PER_SEC,
 };
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
 struct AppState {
     billing: BillingStore,
-    tiers: HashMap<String, String>,
+    catalog: ProviderCatalog,
     rate: LlmRateLimiter,
 }
 
 #[tokio::main]
 async fn main() {
-    let mut tiers = HashMap::new();
-    tiers.insert("simple".into(), "model-cheap".into());
-    tiers.insert("medium".into(), "model-mid".into());
-    tiers.insert("complex".into(), "model-strong".into());
+    let path = std::env::var("AURA_LLM_PROVIDERS_FILE")
+        .unwrap_or_else(|_| "/etc/aura/llm-providers/providers.json".into());
+    let catalog = load_providers_file(&path);
+    tracing::info!(
+        providers = catalog.providers.len(),
+        tiers = catalog.tiers.len(),
+        path = %path,
+        "llm providers loaded"
+    );
 
     let now = Arc::new(|| {
         std::time::SystemTime::now()
@@ -35,7 +39,7 @@ async fn main() {
 
     let state = Arc::new(AppState {
         billing: BillingStore::default(),
-        tiers,
+        catalog,
         rate: LlmRateLimiter::new(DEFAULT_RATE_PER_SEC, DEFAULT_BURST, now),
     });
 
@@ -45,8 +49,13 @@ async fn main() {
         .route("/v1/billing/usage", get(usage))
         .with_state(state);
 
-    let addr: SocketAddr = "0.0.0.0:8080".parse().unwrap();
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8080);
+    let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+    tracing::info!("aura-llm-gateway listening on {addr}");
     axum::serve(listener, app).await.unwrap();
 }
 
@@ -62,18 +71,30 @@ async fn chat(
     let pin = headers
         .get("x-aura-route-pin")
         .and_then(|v| v.to_str().ok());
-    let providers: Vec<Box<dyn aura_llm_gateway::ChatProvider>> =
-        vec![Box::new(StubProvider::ok("stub", "stub"))];
-    let out = chat_completions(
-        tenant,
-        &body,
-        pin,
-        &st.tiers,
-        &providers,
-        &st.billing,
-        Some(&st.rate),
-        None,
-    );
+    // ChatProvider::complete is sync (ureq); keep off the async runtime worker.
+    let out = tokio::task::spawn_blocking({
+        let tenant = tenant.to_string();
+        let body = body.clone();
+        let pin = pin.map(str::to_string);
+        let st = st.clone();
+        move || {
+            chat_completions(
+                &tenant,
+                &body,
+                pin.as_deref(),
+                &st.catalog.tiers,
+                &st.catalog.providers,
+                &st.billing,
+                Some(&st.rate),
+                None,
+            )
+        }
+    })
+    .await
+    .unwrap_or_else(|e| aura_llm_gateway::ChatResult {
+        status: 500,
+        body: json!({"error": format!("join:{e}")}),
+    });
     (
         axum::http::StatusCode::from_u16(out.status)
             .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR),

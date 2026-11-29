@@ -116,10 +116,11 @@ async function registerOne(spec) {
     kind: spec.kind,
     name: spec.name,
     version: spec.version,
-    entrypoint: 'main:factory',
+    entrypoint: spec.entrypoint || 'main:factory',
     bundle_uri: signed.body.bundle_uri,
     checksum,
     // Presence gate for Function GetObject (object-store DESIGN); lab uses sibling .sig key.
+    // aura:createAgent skips GetObject; bundle/checksum still satisfy admin create schema.
     sig_uri: `${signed.body.bundle_uri}.sig`,
     runtime: spec.runtime,
     config: spec.config || {},
@@ -192,9 +193,12 @@ async function main() {
       name: 'research-agent',
       version: '1-nodejs',
       runtime: 'nodejs',
+      // Platform LLM path (LangChain createAgent → aura-llm-gateway). Zip unused at invoke.
+      entrypoint: 'aura:createAgent',
       config: {
         system_prompt:
-          'You are a scaffold research agent. Use naver_search and weather tools.',
+          'You are a research agent. Use naver_search and weather tools when helpful.',
+        model: 'aura-default',
         tools: [
           { server: 'naver-search', version: '1', name: 'naver_search' },
           { server: 'weather', version: '1', name: 'weather' },
@@ -207,9 +211,11 @@ async function main() {
       name: 'research-agent',
       version: '1-python',
       runtime: 'python',
+      entrypoint: 'aura:createAgent',
       config: {
         system_prompt:
-          'You are a scaffold research agent. Use naver_search and weather tools.',
+          'You are a research agent. Use naver_search and weather tools when helpful.',
+        model: 'aura-default',
         tools: [
           { server: 'naver-search', version: '1', name: 'naver_search' },
           { server: 'weather', version: '1', name: 'weather' },

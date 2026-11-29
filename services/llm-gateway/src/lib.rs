@@ -1,8 +1,10 @@
 //! LLM Gateway core — aura-auto router + ordered Fallback + billing stub (Phase 2B).
 //! `client.js` / `client.py` remain the Function egress clients (non-goals for Rust).
 
+mod providers;
 mod router;
 
+pub use providers::{load_providers_file, load_providers_json, OpenAiCompatProvider, ProviderCatalog};
 pub use router::*;
 
 use serde_json::{json, Value};
@@ -23,6 +25,24 @@ pub struct ProviderResponse {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub provider: String,
+    /// OpenAI-style `message.tool_calls` when the provider returns them.
+    pub tool_calls: Option<Value>,
+    pub finish_reason: String,
+}
+
+impl ProviderResponse {
+    pub fn text(id: &str, model: &str, content: &str, provider: &str) -> Self {
+        Self {
+            id: id.into(),
+            model: model.into(),
+            content: content.into(),
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            provider: provider.into(),
+            tool_calls: None,
+            finish_reason: "stop".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -33,7 +53,8 @@ pub enum ProviderOutcome {
 
 pub trait ChatProvider: Send + Sync {
     fn id(&self) -> &str;
-    fn complete(&self, model: &str, messages: &[Value]) -> ProviderOutcome;
+    /// `extras` may carry `tools`, `max_tokens`, `tool_choice` from the client body.
+    fn complete(&self, model: &str, messages: &[Value], extras: &Value) -> ProviderOutcome;
 }
 
 pub struct StubProvider {
@@ -65,7 +86,7 @@ impl ChatProvider for StubProvider {
         &self.id
     }
 
-    fn complete(&self, model: &str, _messages: &[Value]) -> ProviderOutcome {
+    fn complete(&self, model: &str, _messages: &[Value], _extras: &Value) -> ProviderOutcome {
         if self.fail {
             return ProviderOutcome::Err {
                 code: "provider_error".into(),
@@ -79,6 +100,8 @@ impl ChatProvider for StubProvider {
             prompt_tokens: 10,
             completion_tokens: 20,
             provider: self.id.clone(),
+            tool_calls: None,
+            finish_reason: "stop".into(),
         })
     }
 }
@@ -86,7 +109,7 @@ impl ChatProvider for StubProvider {
 pub struct FnProvider {
     pub id: String,
     #[allow(clippy::type_complexity)]
-    pub f: Box<dyn Fn(&str, &[Value]) -> ProviderOutcome + Send + Sync>,
+    pub f: Box<dyn Fn(&str, &[Value], &Value) -> ProviderOutcome + Send + Sync>,
 }
 
 impl ChatProvider for FnProvider {
@@ -94,8 +117,8 @@ impl ChatProvider for FnProvider {
         &self.id
     }
 
-    fn complete(&self, model: &str, messages: &[Value]) -> ProviderOutcome {
-        (self.f)(model, messages)
+    fn complete(&self, model: &str, messages: &[Value], extras: &Value) -> ProviderOutcome {
+        (self.f)(model, messages, extras)
     }
 }
 
@@ -346,7 +369,7 @@ pub fn chat_completions(
                 continue;
             }
         }
-        match p.complete(&model, &messages) {
+        match p.complete(&model, &messages, body) {
             ProviderOutcome::Ok(resp) => {
                 if let Some(cb) = circuit {
                     cb.record_success(&pid);
@@ -367,14 +390,30 @@ pub fn chat_completions(
                     fallback_used,
                     route_tier: route.route.as_ref().map(|r| r.tier.clone()),
                 });
+                let mut message = json!({
+                    "role": "assistant",
+                    "content": resp.content,
+                });
+                if let Some(tc) = &resp.tool_calls {
+                    message["tool_calls"] = tc.clone();
+                }
+                let finish = if resp.finish_reason.is_empty() {
+                    if resp.tool_calls.is_some() {
+                        "tool_calls"
+                    } else {
+                        "stop"
+                    }
+                } else {
+                    resp.finish_reason.as_str()
+                };
                 let mut out = json!({
                     "id": resp.id,
                     "object": "chat.completion",
                     "model": if route.routed { model.clone() } else { resp.model.clone() },
                     "choices": [{
                         "index": 0,
-                        "message": {"role":"assistant","content": resp.content},
-                        "finish_reason": "stop"
+                        "message": message,
+                        "finish_reason": finish
                     }],
                     "usage": {
                         "prompt_tokens": resp.prompt_tokens,

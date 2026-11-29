@@ -104,6 +104,9 @@ function createLlmGatewayClient(opts) {
         messages: r.messages,
       };
       if (r.stream != null) body.stream = r.stream;
+      if (r.tools != null) body.tools = r.tools;
+      if (r.tool_choice != null) body.tool_choice = r.tool_choice;
+      if (r.max_tokens != null) body.max_tokens = r.max_tokens;
       const headers = {
         'content-type': 'application/json',
         'x-aura-tenant-id': r.tenant_id,
