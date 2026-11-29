@@ -19,7 +19,7 @@ LLM Gateway 최소 경로: [`llm-gateway.md`](llm-gateway.md) (본 문서는 NP 
 | `aura-content` / Garage | allow | NP → `app: aura-content` |
 | `kube-dns` (kube-system) `:53` | allow | NP |
 | `aura-mcp-proxy` `:443` | allow | NP (vanilla 경로) |
-| 등록 MCP HTTPS FQDN | allow | **앱** [`egress-allowlist.js`](../../services/mcp-invoke/egress-allowlist.js) |
+| 등록 MCP HTTPS FQDN (**다수** `mcpHosts[]`) | allow | **앱** [`egress-allowlist.js`](../../services/mcp-invoke/nodejs/egress-allowlist.js) · 외부 RAG마다 호스트 추가([`external-rag-mcp.md`](external-rag-mcp.md)) |
 | `api.openai.com` 등 공급자 LLM | **deny** | NP+앱 |
 | `169.254.169.254` / metadata | **deny** | 앱+시뮬레이터 |
 | 임의 인터넷 | **deny** | NP (피어 없음) |

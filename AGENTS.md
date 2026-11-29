@@ -20,9 +20,10 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
 | `ROADMAP.md` | 수행 계획(마일스톤·순서·미결정 항목) | 루트 |
 | `<comp>/DESIGN.md` | 컴포넌트 *내부* 설계 + `## Commands` | 코드 진입 시: `services/memory/`, `services/control/`, `runtimes/` 등 |
 | `deploy/SETUP.md` | 클러스터 부트스트랩 런북 (NATS·KEDA·Fission) | `deploy/` |
-| `deploy/docs/` | 배포·스모크 **계획** 문서 (… · **tenant scaffold** [`tenant-bundle-scaffold.md`](deploy/docs/tenant-bundle-scaffold.md) · **multi-file zip** [`tenant-bundle-multifile.md`](deploy/docs/tenant-bundle-multifile.md) · **관리 UI** [`admin-ui.md`](deploy/docs/admin-ui.md) · **LLM 콘텐츠 라우터** [`llm-gateway-router.md`](deploy/docs/llm-gateway-router.md) · **GHCR 이미지** [`ghcr-images.md`](deploy/docs/ghcr-images.md) · **Gateway invoke E2E** [`gateway-agent-invoke-e2e.md`](deploy/docs/gateway-agent-invoke-e2e.md) · …) | `deploy/docs/` |
+| `deploy/docs/` | 배포·스모크 **계획** 문서 (… · **tenant scaffold** [`tenant-bundle-scaffold.md`](deploy/docs/tenant-bundle-scaffold.md) · **multi-file zip** [`tenant-bundle-multifile.md`](deploy/docs/tenant-bundle-multifile.md) · **관리 UI** [`admin-ui.md`](deploy/docs/admin-ui.md) · **LLM 콘텐츠 라우터** [`llm-gateway-router.md`](deploy/docs/llm-gateway-router.md) · **GHCR 이미지** [`ghcr-images.md`](deploy/docs/ghcr-images.md) · **Gateway invoke E2E** [`gateway-agent-invoke-e2e.md`](deploy/docs/gateway-agent-invoke-e2e.md) · **외부 RAG MCP** [`external-rag-mcp.md`](deploy/docs/external-rag-mcp.md) · …) | `deploy/docs/` |
 | `.github/workflows/images.yml` | 제품 이미지 GHCR 게시 (`latest` + `sha-<short>` · tagged **최근 3**) | `.github/workflows/` |
 | `scaffolds/` | 테넌트 agent/MCP **로컬 번들 샘플** + [`ALLOWED_PACKAGES.md`](scaffolds/ALLOWED_PACKAGES.md) allowlist (핀=`services/*/package.json`·`requirements.txt`) | 루트 |
+| `external_rags/` | 외부 RAG **통합 팩 카탈로그** (`<name>/{docs,install,register}/`) — 엔진 설치는 테넌트/업스트림 · 제품 `deploy/k8s` 비포함 · 계약 [`deploy/docs/external-rag-mcp.md`](deploy/docs/external-rag-mcp.md) | 루트 |
 | `deploy/sql/` | 메모리·컨트롤·런타임 PG DDL (… · **`tenant_meta`/`source_meta`/`user_meta`/`control_audit`** · **`agent_checkpoints`**) | `deploy/sql/` |
 | `deploy/k8s/` | **제품** 매니페스트 (NATS base · PG · memory/agent/mcp/gateway …) — 프로덕션 후보 | `deploy/k8s/` |
 | `deploy/k8s/base/` | NATS JetStream Kustomize | `deploy/k8s/base/` |

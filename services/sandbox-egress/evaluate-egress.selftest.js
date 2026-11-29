@@ -7,7 +7,7 @@ const {
   decideNpEgress,
   decideSandboxEgress,
 } = require('./evaluate-egress');
-const { DEFAULT_POLICY } = require('../mcp-invoke/egress-allowlist');
+const { DEFAULT_POLICY } = require('../mcp-invoke/nodejs/egress-allowlist');
 
 function main() {
   const manifestDir = path.join(__dirname, '../../deploy/k8s/sandbox-egress');

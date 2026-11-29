@@ -3,7 +3,7 @@
 /**
  * Offline NetworkPolicy egress simulator for deploy/k8s/sandbox-egress/.
  * Maps candidate destinations to labeled peers and checks manifest egress rules.
- * External MCP HTTPS uses app-layer allowlist (services/mcp-invoke/egress-allowlist.js).
+ * External MCP HTTPS uses app-layer allowlist (services/mcp-invoke/nodejs/egress-allowlist.js).
  */
 
 const fs = require('fs');
@@ -12,7 +12,7 @@ const {
   decideEgress: decideAppLayer,
   parseDestination,
   DEFAULT_POLICY,
-} = require('../mcp-invoke/egress-allowlist');
+} = require('../mcp-invoke/nodejs/egress-allowlist');
 
 /** @typedef {{ labels: Record<string,string>, namespace?: string, ports?: number[] }} Peer */
 

@@ -296,6 +296,9 @@ module.exports = async function (context) {
   if (!deps.resolve) {
     const natsUrl =
       process.env.NATS_URL || 'nats://nats.aura.svc.cluster.local:4222';
+    const resolveHttp =
+      process.env.AURA_CONTROL_RESOLVE_URL ||
+      'http://aura-control-resolve.aura.svc.cluster.local:8080/rpc';
     try {
       // Lazy NATS RR → aura.rpc.control.resolve (same as agent_invoke).
       if (!global.__auraMcpNatsResolve) {
@@ -317,12 +320,22 @@ module.exports = async function (context) {
       const ready = global.__auraMcpNatsResolve;
       deps.resolve = async (r) => (await ready)(r);
     } catch (_) {
-      deps.resolve = async (r) => ({
-        type: 'control.resolve.done',
-        cfg: {},
-        secrets_ref: null,
-        source: { name: r.name, version: r.version },
-      });
+      // Lab/archive without node_modules/nats: HTTP to control-resolve Service.
+      deps.resolve = async (r) => {
+        const res = await fetch(resolveHttp, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(r || {}),
+        });
+        const text = await res.text();
+        try {
+          return JSON.parse(text);
+        } catch (err) {
+          const e = new Error('resolve_http_invalid_json');
+          e.status = 502;
+          throw e;
+        }
+      };
     }
   }
 

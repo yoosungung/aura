@@ -30,6 +30,7 @@ function main() {
     ['aura-llm-gateway.aura.svc.cluster.local:8080', 'llm_gateway'],
     ['rustfs.aura.svc.cluster.local:443', 'object_store'],
     ['https://mcp.tenant.example/v1', 'mcp'],
+    ['https://tools.partner.example/mcp', 'mcp'],
     ['kube-dns.kube-system.svc.cluster.local:53', 'dns'],
   ];
   for (const [dest, role] of allowCases) {

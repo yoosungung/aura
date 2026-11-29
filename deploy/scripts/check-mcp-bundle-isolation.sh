@@ -27,6 +27,8 @@ grep -Eqi 'LLM Gateway|llm-gateway' "$DOC" || fail "doc allowlist must include L
 grep -Eqi 'Pooler|NATS' "$DOC" || fail "doc allowlist must include Pooler and NATS"
 grep -Eqi 'object store|Garage|aura-content' "$DOC" || fail "doc allowlist must include object store"
 grep -Eqi 'mcp.*(host|endpoint)|허용 MCP|Streamable' "$DOC" || fail "doc allowlist must cover allowed MCP hosts"
+grep -Eqi '다수|mcpHosts' "$DOC" || fail "doc must allow multiple registered MCP hosts (external RAG)"
+grep -q 'external-rag-mcp' "$DOC" || fail "doc must link external-rag-mcp.md"
 grep -Eqi '서명|signature|checksum' "$DOC" || fail "doc must define platform signature vs custom"
 grep -Eqi '미서명|unsigned|커스텀' "$DOC" || fail "doc must forbid unsigned custom without sandbox"
 grep -q 'egress-block-verify' "$DOC" || fail "doc must link egress-block-verify.md"

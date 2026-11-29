@@ -14,7 +14,7 @@ const { DEFAULT_POLICY } = require('../../../services/mcp-invoke/nodejs/egress-a
 const MANIFEST_DIR = path.join(__dirname);
 const APP_POLICY = {
   ...DEFAULT_POLICY,
-  mcpHosts: ['mcp.tenant.example'],
+  mcpHosts: ['mcp.tenant.example', 'hydradb-mcp.hydradb.svc.cluster.local', 'tools.partner.example'],
   objectStoreHosts: ['rustfs.aura.svc.cluster.local'],
 };
 
@@ -26,6 +26,8 @@ const MATRIX = [
   { dest: 'kube-dns.kube-system.svc.cluster.local:53', expect: 'allow', note: 'DNS' },
   { dest: 'aura-mcp-proxy.aura.svc.cluster.local:443', expect: 'allow', note: 'MCP proxy' },
   { dest: 'https://mcp.tenant.example/mcp', expect: 'allow', note: 'registered MCP (app)' },
+  { dest: 'http://hydradb-mcp.hydradb.svc.cluster.local/mcp', expect: 'allow', note: 'registered HydraDB RAG MCP' },
+  { dest: 'https://tools.partner.example/mcp', expect: 'allow', note: 'second registered MCP host' },
   { dest: 'https://api.openai.com/v1', expect: 'deny', note: 'provider LLM direct' },
   { dest: '169.254.169.254', expect: 'deny', note: 'metadata' },
   { dest: 'https://evil.example/', expect: 'deny', note: 'random internet' },
