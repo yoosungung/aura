@@ -122,6 +122,16 @@ pub struct TenantRateLimiter {
     now_ms: Arc<dyn Fn() -> u64 + Send + Sync>,
 }
 
+impl Clone for TenantRateLimiter {
+    fn clone(&self) -> Self {
+        Self {
+            kv: Arc::clone(&self.kv),
+            limits: self.limits.clone(),
+            now_ms: Arc::clone(&self.now_ms),
+        }
+    }
+}
+
 impl TenantRateLimiter {
     pub fn new(
         kv: Arc<MemoryKv>,
@@ -232,6 +242,91 @@ pub fn is_terminal_invoke_event(subject: &str) -> bool {
     subject == "aura.events.agent.invoke.done" || subject == "aura.events.agent.invoke.error"
 }
 
+/// Raw Core stream payload (JSON string) — used by live SSE pump.
+pub fn stream_payload_is_terminal(payload: &str) -> bool {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(payload) {
+        return is_terminal_stream_frame(&v);
+    }
+    // Fall back for slightly malformed / concatenated frames.
+    payload.contains("\"run.completed\"") || payload.contains("\"type\":\"error\"")
+}
+
+/// One-shot inflight release shared by pump (완료), SSE Drop (취소), done/error events.
+pub struct InflightReleaseOnce {
+    limiter: TenantRateLimiter,
+    tenant_id: String,
+    run_id: String,
+    released: std::sync::atomic::AtomicBool,
+}
+
+impl InflightReleaseOnce {
+    pub fn new(limiter: TenantRateLimiter, tenant_id: impl Into<String>, run_id: impl Into<String>) -> Arc<Self> {
+        Arc::new(Self {
+            limiter,
+            tenant_id: tenant_id.into(),
+            run_id: run_id.into(),
+            released: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
+    pub fn run_id(&self) -> &str {
+        &self.run_id
+    }
+
+    pub fn tenant_id(&self) -> &str {
+        &self.tenant_id
+    }
+
+    pub fn is_released(&self) -> bool {
+        self.released.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Idempotent: only the first caller actually releases.
+    pub async fn release_once(&self) -> bool {
+        if self
+            .released
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+            )
+            .is_err()
+        {
+            return false;
+        }
+        let (_ok, did) = self.limiter.release(&self.tenant_id, &self.run_id).await;
+        did
+    }
+}
+
+/// SSE / client disconnect — Drop schedules `release_once` (취소).
+pub struct SseCancelRelease {
+    once: Option<Arc<InflightReleaseOnce>>,
+}
+
+impl SseCancelRelease {
+    pub fn new(once: Arc<InflightReleaseOnce>) -> Self {
+        Self { once: Some(once) }
+    }
+
+    /// Call after terminal frame was delivered so Drop is a no-op.
+    pub fn disarm(&mut self) {
+        self.once = None;
+    }
+}
+
+impl Drop for SseCancelRelease {
+    fn drop(&mut self) {
+        if let Some(once) = self.once.take() {
+            // Cancel path: free the slot even if the agent is still winding down.
+            tokio::spawn(async move {
+                once.release_once().await;
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,5 +362,52 @@ mod tests {
         let err = lim.try_acquire("t", "c").await.unwrap_err();
         assert_eq!(err.status, 429);
         assert_eq!(err.error, "max_inflight_exceeded");
+    }
+
+    #[tokio::test]
+    async fn release_once_on_complete_frees_inflight() {
+        let kv = Arc::new(MemoryKv::new());
+        let now: Arc<dyn Fn() -> u64 + Send + Sync> = Arc::new(|| 1_700_000_000_000u64);
+        let lim = TenantRateLimiter::new(
+            Arc::clone(&kv),
+            Limits {
+                rate_per_sec: 100.0,
+                burst: 100.0,
+                max_inflight: 1,
+            },
+            Arc::clone(&now),
+        );
+        lim.try_acquire("t", "r1").await.unwrap();
+        let once = InflightReleaseOnce::new(lim.clone(), "t", "r1");
+        assert!(stream_payload_is_terminal(r#"{"type":"run.completed"}"#));
+        assert!(once.release_once().await);
+        assert!(!once.release_once().await);
+        // Slot free again.
+        lim.try_acquire("t", "r2").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancel_drop_releases_inflight() {
+        let kv = Arc::new(MemoryKv::new());
+        let now: Arc<dyn Fn() -> u64 + Send + Sync> = Arc::new(|| 1_700_000_000_000u64);
+        let lim = TenantRateLimiter::new(
+            Arc::clone(&kv),
+            Limits {
+                rate_per_sec: 100.0,
+                burst: 100.0,
+                max_inflight: 1,
+            },
+            Arc::clone(&now),
+        );
+        lim.try_acquire("t", "cancel-1").await.unwrap();
+        let once = InflightReleaseOnce::new(lim.clone(), "t", "cancel-1");
+        {
+            let _guard = SseCancelRelease::new(Arc::clone(&once));
+            // Drop = client cancel
+        }
+        // Allow spawned Drop task to run.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(once.is_released());
+        lim.try_acquire("t", "cancel-2").await.unwrap();
     }
 }

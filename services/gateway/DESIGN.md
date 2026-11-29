@@ -21,7 +21,7 @@
 | PG | **없음** |
 | 인가 | `run_id` 소유 principal(`id`+`tenant_id`)만 구독 (그 외 403/404) |
 | 쿼터 | `quota.{tenant_id}` 키 · Token Bucket(`ratePerSec`/`burst`) + `maxInflight` · 거부 **429** |
-| 감산 | 스트림 `run.completed`/`error` · 이벤트 `aura.events.agent.invoke.done`/`error` → `release` (멱등) |
+| 감산 | 스트림 `run.completed`/`error`(종료) · SSE Drop(취소) · 이벤트 `done`/`error` → `InflightReleaseOnce`/`release` (멱등) |
 | 상태 | injectable `get`/`cas` (테스트=`MemoryKv`; 생산=NATS KV 권장) |
 | 스트림 | exact `aura.stream.<run_id>` — 와일드카드 금지 |
 
@@ -44,8 +44,8 @@
 | 파일 | 역할 |
 |------|------|
 | `src/lib.rs` | submit/SSE/WS + `try_acquire` · terminal `release` · `release_inflight_from_event` |
-| `src/rate_limit.rs` | `TenantRateLimiter` · `try_acquire`/`release` · memory CAS KV |
-| `src/main.rs` | axum HTTP 배선 |
+| `src/rate_limit.rs` | `TenantRateLimiter` · `InflightReleaseOnce` · `SseCancelRelease` · memory CAS KV |
+| `src/main.rs` | axum HTTP · pump/SSE/done 구독 release 배선 |
 | `src/parity_tests.rs` | UUIDv7 · 인가 · 노이지 · done/error 감산 · 429 |
 
 ---

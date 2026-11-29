@@ -14,11 +14,13 @@ Fair Queue 본문: [`gateway-fair-queue.md`](gateway-fair-queue.md).
 
 | 소스 | 트리거 | API |
 |------|--------|-----|
-| Core stream | `aura.stream.<run_id>` frame `run.completed` \| `error` | `openStreamBridge` → `rateLimiter.release` (첫 terminal만) |
-| JetStream event | `aura.events.agent.invoke.done` \| `aura.events.agent.invoke.error` | `releaseInflightFromEvent(subject, tenant_id, run_id)` |
+| Core stream pump | `aura.stream.<run_id>` frame `run.completed` \| `error` | `InflightReleaseOnce::release_once` (live `main.rs` pump) |
+| SSE client | 연결 Drop / Abort (**취소**) | `SseCancelRelease` Drop → `release_once` |
+| SSE/lib bridge | terminal frame 전달 | `open_stream_bridge` → `rateLimiter.release` |
+| done/error event | `aura.events.agent.invoke.done` \| `aura.events.agent.invoke.error` | `release_inflight_from_event` (live NATS 구독) |
 
-- `release`는 `runs[run_id]` 제거 + `inflight -= 1` — **멱등** (이중 호출·스트림+이벤트 동시 와도 1회만 감산).
-- 생산 NATS 구독 배선은 후속; `cargo test -p aura-gateway`가 계약 정본.
+- `release`는 `runs[run_id]` 제거 + `inflight -= 1` — **멱등** (`InflightReleaseOnce` + limiter 이중 호출도 1회만 감산).
+- live 배선: [`services/gateway/src/main.rs`](../../services/gateway/src/main.rs) · 단위: `cargo test -p aura-gateway`.
 
 ---
 

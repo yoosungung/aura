@@ -1,9 +1,10 @@
 //! aura-gateway — HTTP surface with JetStream publish + Core SSE pump.
 
 use aura_gateway::{
-    authorize_ws, build_resolve_request, handle_submit_http_with_runtime,
-    runtime_stamp_from_resolve, Limits, MemoryKv, Principal, RunRegistry, TenantRateLimiter,
-    RPC_CONTROL_RESOLVE, TASK_AGENT_INVOKE,
+    authorize_ws, build_resolve_request, handle_submit_http_with_runtime, is_terminal_invoke_event,
+    release_inflight_from_event, runtime_stamp_from_resolve, stream_payload_is_terminal,
+    InflightReleaseOnce, Limits, MemoryKv, Principal, RunRegistry, SseCancelRelease,
+    TenantRateLimiter, RPC_CONTROL_RESOLVE, TASK_AGENT_INVOKE,
 };
 use async_nats::jetstream;
 use axum::extract::{Path, State};
@@ -26,6 +27,8 @@ struct RunHub {
     frames: Mutex<Vec<String>>,
     notify: Notify,
     done: AtomicBool,
+    /// Shared one-shot release for stream terminal + SSE cancel.
+    release: Mutex<Option<Arc<InflightReleaseOnce>>>,
 }
 
 struct AppState {
@@ -65,10 +68,14 @@ async fn main() {
     let state = Arc::new(AppState {
         registry: RunRegistry::new(),
         limiter: TenantRateLimiter::new(kv, Limits::default(), now),
-        nats,
+        nats: nats.clone(),
         js,
         streams: Mutex::new(HashMap::new()),
     });
+
+    if let Some(nc) = nats {
+        spawn_done_error_release(nc, state.limiter.clone());
+    }
 
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
@@ -102,10 +109,70 @@ fn principal_from(headers: &axum::http::HeaderMap) -> Principal {
     }
 }
 
-async fn ensure_run_pump(state: &AppState, run_id: &str, subject: &str) -> Arc<RunHub> {
+/// Backup path: JetStream/Core done|error events → idempotent release.
+fn spawn_done_error_release(nats: async_nats::Client, limiter: TenantRateLimiter) {
+    for subject in [
+        "aura.events.agent.invoke.done",
+        "aura.events.agent.invoke.error",
+    ] {
+        let nc = nats.clone();
+        let lim = limiter.clone();
+        let subj = subject.to_string();
+        tokio::spawn(async move {
+            let Ok(mut sub) = nc.subscribe(subj.clone()).await else {
+                tracing::warn!("done/error release subscribe failed: {subj}");
+                return;
+            };
+            while let Some(msg) = sub.next().await {
+                if !is_terminal_invoke_event(msg.subject.as_str()) {
+                    continue;
+                }
+                let Ok(body) = serde_json::from_slice::<Value>(&msg.payload) else {
+                    continue;
+                };
+                let Some(tenant_id) = body.get("tenant_id").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let run_id = body
+                    .get("run_id")
+                    .or_else(|| body.pointer("/payload/run_id"))
+                    .and_then(|v| v.as_str());
+                let Some(run_id) = run_id else {
+                    continue;
+                };
+                let _ = release_inflight_from_event(msg.subject.as_str(), tenant_id, run_id, &lim)
+                    .await;
+            }
+        });
+    }
+}
+
+async fn attach_release(hub: &RunHub, once: Arc<InflightReleaseOnce>) {
+    let mut slot = hub.release.lock().await;
+    if slot.is_none() {
+        *slot = Some(once);
+    }
+}
+
+async fn hub_release_once(hub: &RunHub) {
+    let once = hub.release.lock().await.clone();
+    if let Some(once) = once {
+        once.release_once().await;
+    }
+}
+
+async fn ensure_run_pump(
+    state: &AppState,
+    run_id: &str,
+    subject: &str,
+    release: Option<Arc<InflightReleaseOnce>>,
+) -> Arc<RunHub> {
     {
         let guard = state.streams.lock().await;
         if let Some(hub) = guard.get(run_id) {
+            if let Some(once) = release {
+                attach_release(hub, once).await;
+            }
             return hub.clone();
         }
     }
@@ -113,10 +180,14 @@ async fn ensure_run_pump(state: &AppState, run_id: &str, subject: &str) -> Arc<R
         frames: Mutex::new(Vec::new()),
         notify: Notify::new(),
         done: AtomicBool::new(false),
+        release: Mutex::new(release),
     });
     {
         let mut guard = state.streams.lock().await;
         if let Some(existing) = guard.get(run_id) {
+            if let Some(once) = hub.release.lock().await.clone() {
+                attach_release(existing, once).await;
+            }
             return existing.clone();
         }
         guard.insert(run_id.to_string(), hub.clone());
@@ -129,23 +200,27 @@ async fn ensure_run_pump(state: &AppState, run_id: &str, subject: &str) -> Arc<R
             let Ok(mut sub) = nc.subscribe(subject).await else {
                 hub_bg.done.store(true, Ordering::SeqCst);
                 hub_bg.notify.notify_waiters();
+                hub_release_once(&hub_bg).await;
                 return;
             };
             while let Some(msg) = sub.next().await {
                 let data = String::from_utf8_lossy(&msg.payload).to_string();
-                let terminal =
-                    data.contains("\"run.completed\"") || data.contains("\"type\":\"error\"");
+                let terminal = stream_payload_is_terminal(&data);
                 {
                     let mut frames = hub_bg.frames.lock().await;
                     frames.push(data);
                 }
                 hub_bg.notify.notify_waiters();
                 if terminal {
+                    // 종료: run.completed / error → release
+                    hub_release_once(&hub_bg).await;
                     hub_bg.done.store(true, Ordering::SeqCst);
                     hub_bg.notify.notify_waiters();
                     break;
                 }
             }
+            // Subscription ended without terminal (lost stream) — still free the slot.
+            hub_release_once(&hub_bg).await;
             hub_bg.done.store(true, Ordering::SeqCst);
             hub_bg.notify.notify_waiters();
         });
@@ -214,6 +289,8 @@ async fn invoke(
 
     let js = state.js.clone();
     let state_pump = state.clone();
+    let tenant_for_release = principal.tenant_id.clone();
+    let limiter_for_release = state.limiter.clone();
     let (status, out) = handle_submit_http_with_runtime(
         &body,
         &principal,
@@ -230,10 +307,16 @@ async fn invoke(
                 .unwrap_or("")
                 .to_string();
             let stream_subject = format!("aura.stream.{run_id}");
+            let once = InflightReleaseOnce::new(
+                limiter_for_release.clone(),
+                tenant_for_release.clone(),
+                run_id.clone(),
+            );
             // Start Core pump BEFORE JetStream publish so early frames are buffered.
             tokio::task::block_in_place(|| {
                 tokio::runtime::Handle::current().block_on(async {
-                    let _ = ensure_run_pump(&state_pump, &run_id, &stream_subject).await;
+                    let _ =
+                        ensure_run_pump(&state_pump, &run_id, &stream_subject, Some(once)).await;
                     tokio::time::sleep(Duration::from_millis(40)).await;
                 })
             });
@@ -291,43 +374,69 @@ async fn sse_events(
             .into_response();
     }
 
-    let hub = ensure_run_pump(&state, &run_id, &subject).await;
+    let hub = ensure_run_pump(&state, &run_id, &subject, None).await;
+    // Attach cancel release if invoke already created the once-handle.
+    let cancel_once = hub.release.lock().await.clone();
+    let mut cancel_guard = cancel_once.map(SseCancelRelease::new);
+
     let meta = Event::default().event("subject").data(subject);
     let frames = stream::once(async move { Ok::<Event, Infallible>(meta) }).chain(
-        stream::unfold((hub, 0usize, false), |(hub, idx, stop)| async move {
-            if stop {
-                return None;
-            }
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-            loop {
-                let next = {
-                    let frames = hub.frames.lock().await;
-                    if idx < frames.len() {
-                        let data = frames[idx].clone();
-                        let terminal = data.contains("\"run.completed\"")
-                            || data.contains("\"type\":\"error\"");
-                        Some((data, terminal))
-                    } else {
-                        None
+        stream::unfold(
+            (hub, 0usize, false, cancel_guard.take()),
+            |(hub, idx, stop, mut cancel)| async move {
+                if stop {
+                    return None;
+                }
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+                loop {
+                    let next = {
+                        let frames = hub.frames.lock().await;
+                        if idx < frames.len() {
+                            let data = frames[idx].clone();
+                            let terminal = stream_payload_is_terminal(&data);
+                            Some((data, terminal))
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some((data, terminal)) = next {
+                        if terminal {
+                            // 종료: disarm cancel Drop; pump already released (or will).
+                            if let Some(mut g) = cancel.take() {
+                                g.disarm();
+                            }
+                            hub_release_once(&hub).await;
+                        }
+                        let ev = Event::default().data(data);
+                        return Some((
+                            Ok::<Event, Infallible>(ev),
+                            (hub, idx + 1, terminal, cancel),
+                        ));
                     }
-                };
-                if let Some((data, terminal)) = next {
-                    let ev = Event::default().data(data);
-                    return Some((Ok::<Event, Infallible>(ev), (hub, idx + 1, terminal)));
+                    if hub.done.load(Ordering::SeqCst) {
+                        if let Some(mut g) = cancel.take() {
+                            g.disarm();
+                        }
+                        hub_release_once(&hub).await;
+                        return None;
+                    }
+                    if tokio::time::Instant::now() >= deadline {
+                        // Timeout — treat like cancel: keep Drop armed if present.
+                        return None;
+                    }
+                    tokio::select! {
+                        _ = hub.notify.notified() => {}
+                        _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+                    }
                 }
-                if hub.done.load(Ordering::SeqCst) {
-                    return None;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return None;
-                }
-                tokio::select! {
-                    _ = hub.notify.notified() => {}
-                    _ = tokio::time::sleep(Duration::from_millis(200)) => {}
-                }
-            }
-        }),
+            },
+        ),
     );
+
+    // Keep cancel_guard alive for the stream lifetime by moving into a wrapper stream.
+    // `cancel` inside unfold Drop on client abort releases; if we still hold outer guard,
+    // double-drop would double-spawn — so only unfold owns it.
+    let _ = cancel_guard;
 
     Sse::new(frames)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
