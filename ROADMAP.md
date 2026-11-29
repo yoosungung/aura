@@ -44,6 +44,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-28 | **메모리 본구현 미완 재표기** — store/embed/consolidate는 MQT·GUC·Gateway 호출 **스켈레톤만** (`SELECT` stub). **실** `memory_items` INSERT/UPSERT · `memory_embeddings` halfvec UPSERT · `memory_nodes`/`memory_edges` **쓰기(그래프 구축)** 는 미구현. recall **graph walk(읽기)**·DDL·계약 문서는 유지 | 코드 실측 · 아래 M1/M2/M4 미완 항목 |
 | 2026-11-29 | **consolidate 실 PG 승격 쓰기** — `soft_close`(`valid_until`) + `insert_promoted`(`supersedes_id`) · `promote_once`/`withTenantTx` · RecordingClient; live sqlx=후속 | §5 · [`memory-consolidate-promotion.md`](deploy/docs/memory-consolidate-promotion.md)·`check-memory-consolidate.sh` · `services/memory/src/promote.rs` |
 | 2026-11-29 | **그래프 구축(쓰기)** — `memory_nodes` UPSERT · `memory_edges` INSERT · `valid_until` expire · 엔티티 추출 경로 (`graph.rs` · RecordingClient; live sqlx/LLM=후속). walk 한도 불변 | §1 #5 · §6.2.4 · [`memory-graph-write.md`](deploy/docs/memory-graph-write.md)·`check-memory-graph-write.sh` |
+| 2026-11-29 | **`aura-control-resolve` Pooler SELECT SQL** — Rust Deployment 이미지 유지 · `pooler_select`(GUC+`source_meta`/`user_meta` · RecordingClient · Node `pooler-lookup.js` 패리티) · lab bin StubPooler · **live sqlx DSN=후속** | [`control-resolve-bridge.md`](deploy/docs/control-resolve-bridge.md)·`check-control-resolve-bridge.sh` · `services/control/src/pooler_select.rs` |
 | 2026-11-28 | **capture inline pipeline 계획** — capture **한 프로세스** 순차(extract→동기 Gateway embed→store 모듈 PG). store/embed **단독 JetStream Deployment 퇴역** 목표. 로컬 K8s **replicas=1** 고정. ARCHITECTURE §5 개정은 착수 PR | [`deploy/docs/memory-capture-inline-pipeline.md`](deploy/docs/memory-capture-inline-pipeline.md) |
 | 2026-11-28 | **memory 배치 = CronJob only (one-shot)** — consolidate/TTL/archive/object_gc · UTC **일 1회** · Job이 `/aura-memory-*` 직접 실행 · **상시 Deployment/NATS 스케줄러 없음**. (초기안 publish→Deployment consumer는 철회) | [`deploy/docs/memory-batch-cronjobs.md`](deploy/docs/memory-batch-cronjobs.md) |
 | 2026-11-28 | **memory 이미지 이름 확정** — 캡처 **`aura/memory-capture`** · 리콜 **`aura/memory-recall`** · 배치(consolidate/TTL/archive/object_gc+CronJob) **`aura/memory-batch`**. 캡처 이미지에 배치 핸들러 금지 | [`memory-capture-inline-pipeline.md`](deploy/docs/memory-capture-inline-pipeline.md) · [`memory-batch-cronjobs.md`](deploy/docs/memory-batch-cronjobs.md) |
@@ -434,16 +435,16 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | Phase 0–1 | **완료** (workspace·CI·브리지 코드 + prod cutover) |
 | Phase 2–5 | **로컬 패리티 완료** (`cargo test` · Gateway **8** · LLM Gateway **11** 등) |
 | Deployment cutover | Gateway · LLM · control-admin · nats-rpc/task-bridge → `*:local`(Rust) **replicas=2** · Node RS **desired=0** · OrbStack logo LABEL |
-| Fission Function | `memory_*` · `aura-control-resolve` · `agent/mcp-invoke` = **Node/Python 유지** · Rust Function/`custom` 이미지 **미배선** |
-| control resolve/admin | resolve·admin **stub** · **Pooler stub** · PG live·S3 **스킵** |
-| sqlx | Phase 3–5 **후순위**(단위/가드 우선 · live Pooler 본배선 후속) |
+| Fission Function | `memory_*`(Deployment 전환분 제외) · `agent/mcp-invoke` = **Node/Python 유지** · Rust Function/`custom` 이미지 **미배선** |
+| control resolve/admin | resolve **Rust Deployment** `:local` · SELECT SQL(`pooler_select`) · lab bin StubPooler · **sqlx DSN=후속** · admin Node live / Rust stub |
+| sqlx | Phase 3–5 **후순위**(단위/가드 우선 · live Pooler DSN 본배선 후속) |
 | Strangler 문서 | shadow→canary→cutover→deprecate→롤백 · lab `check-*.sh` 목록 **보강됨** · Function live canary **실행 범위 밖** |
 
 **범위 (포함)**
 
 - [x] `nats-rpc-bridge` · `nats-task-bridge` — 코드 패리티 + **prod cutover** (`:local` Rust ×2 · logo LABEL)
 - [x] Gateway · LLM Gateway — 로컬 패리티(Gateway 8 · LLM 11) + **prod cutover**
-- [x] `svc-control` — resolve/admin **코드 패리티** · control-admin **prod cutover** · resolve Function·Pooler=stub/후속
+- [x] `svc-control` — resolve/admin **코드 패리티** · control-admin **prod cutover** · resolve SELECT SQL(`pooler_select`) · sqlx DSN=후속
 - [x] **`memory_capture` / `svc-memory`** — **rs 가드·envelope·subject 패리티만** (Function 이미지·live PG/S3 미배선)
 - [x] `agent_invoke` / `mcp_invoke` **오케스트레이터 rs만** — factory/`createAgent`/워커 Node/Python · Function cutover **미실시**
 
@@ -481,7 +482,7 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 - [x] resolve mergeConfigs / validate · `aura-tenant-tx` GUC · secrets 미노출 · **StubPooler**
 - [x] control-admin stub `/v1` · audit mask(`aura-otel`) · distroless
 - [x] lab cutover **control-admin** → `:local` Rust ×2 (StubPooler · logo LABEL · **live Pooler DSN=후속**)
-- [ ] `aura-control-resolve` Fission Function → Rust/`custom` 이미지 · live Pooler SELECT (현 **Node sync** · resolve stub)
+- [x] `aura-control-resolve` Rust Deployment 이미지 · Pooler SELECT SQL(`pooler_select` · RecordingClient · Node `pooler-lookup.js` 패리티) — live sqlx DSN=후속
 - [ ] sqlx 실배선(후순위) · PG live
 
 **Phase 4 (메모리)** — capture → store/embed/recall → consolidate/ttl/archive/object_gc

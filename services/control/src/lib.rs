@@ -1,11 +1,13 @@
 //! svc-control resolve + admin wire helpers (Phase 3).
-//! Live Pooler DSN = canary; local path uses StubPooler only.
+//! Pooler SELECT SQL: [`pooler_select`] (RecordingClient). Live sqlx/DSN = follow-up.
 
 use aura_otel::mask_secrets;
 use aura_tenant_tx::SET_TENANT_GUC_SQL;
 use serde_json::{json, Map, Value};
 use std::cell::Cell;
 use std::collections::HashSet;
+
+pub mod pooler_select;
 
 #[cfg(test)]
 mod parity_tests;
