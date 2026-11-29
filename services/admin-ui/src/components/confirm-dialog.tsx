@@ -64,7 +64,7 @@ export function ConfirmDialog({
         </h2>
         <div className="mt-2 text-sm text-neutral-600">{description}</div>
         {requireReason ? (
-          <div className="mt-3 space-y-1">
+          <div className="mt-3 space-y-2">
             <Label htmlFor={reasonId}>Reason</Label>
             <Textarea
               id={reasonId}

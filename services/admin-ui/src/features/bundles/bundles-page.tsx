@@ -273,7 +273,7 @@ export function BundlesPage() {
             </Field>
           )}
           {!isCustom ? (
-            <div className="space-y-1">
+            <div className="space-y-2">
               <Label htmlFor="src-file">Bundle file</Label>
               <Input
                 id="src-file"
@@ -298,7 +298,7 @@ export function BundlesPage() {
         </div>
         {!isCustom ? (
           <div className="grid gap-3 md:grid-cols-2">
-            <div className="space-y-1">
+            <div className="space-y-2">
               <Label htmlFor="src-checksum">Checksum</Label>
               <Input
                 id="src-checksum"
@@ -308,7 +308,7 @@ export function BundlesPage() {
                 className="bg-neutral-50 font-mono text-xs"
               />
             </div>
-            <div className="space-y-1">
+            <div className="space-y-2">
               <Label htmlFor="src-bundle-uri">Bundle location</Label>
               <Input
                 id="src-bundle-uri"
@@ -395,7 +395,7 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1">
+    <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       {children}
     </div>

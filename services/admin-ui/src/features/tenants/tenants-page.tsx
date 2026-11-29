@@ -129,7 +129,7 @@ export function TenantsPage() {
         {tenantsQuery.isError && (
           <p className="text-sm text-red-600">{formatApiError(tenantsQuery.error)}</p>
         )}
-        <div className="space-y-1">
+        <div className="space-y-2">
           <Label>From list</Label>
           <ul className="divide-y rounded-md border border-neutral-200 bg-white text-sm">
             {(tenantsQuery.data || []).map((t) => (
@@ -214,7 +214,7 @@ export function TenantsPage() {
           </div>
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-2">
           <Label htmlFor="tenant-input">Advanced · paste full UUID to select</Label>
           <div className="flex gap-2">
             <Input

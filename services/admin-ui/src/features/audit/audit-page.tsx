@@ -54,7 +54,7 @@ export function AuditPage() {
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1">
+          <div className="space-y-2">
             <Label htmlFor="audit-action">Action filter</Label>
             <Input
               id="audit-action"
