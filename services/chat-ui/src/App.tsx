@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import {
   createAuraGatewayAdapter,
 } from '@/lib/aura-gateway-adapter';
+import { newId } from '@/lib/id';
 import { formatChatError } from '@/lib/settings';
 import { listActiveAgents, type AgentSource } from '@/lib/sources';
 import { cn } from '@/lib/utils';
@@ -21,7 +22,7 @@ export function App() {
   const [agents, setAgents] = useState<AgentSource[]>([]);
   const [agentName, setAgentName] = useState('research-agent');
   const [agentVersion, setAgentVersion] = useState('1-nodejs');
-  const [sessionId, setSessionId] = useState(() => `sess-${crypto.randomUUID()}`);
+  const [sessionId, setSessionId] = useState(() => `sess-${newId()}`);
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
@@ -63,11 +64,11 @@ export function App() {
     setError(null);
     setInput('');
     const userMsg: ChatMessage = {
-      id: crypto.randomUUID(),
+      id: newId(),
       role: 'user',
       content: [{ type: 'text', text }],
     };
-    const asstId = crypto.randomUUID();
+    const asstId = newId();
     setMessages((m) => [
       ...m,
       userMsg,
@@ -104,7 +105,7 @@ export function App() {
     const [name, version] = value.split('::');
     setAgentName(name || 'research-agent');
     setAgentVersion(version || '1-nodejs');
-    setSessionId(`sess-${crypto.randomUUID()}`);
+    setSessionId(`sess-${newId()}`);
   }
 
   function onNewChat() {
@@ -114,7 +115,7 @@ export function App() {
     setInput('');
     setBusy(false);
     setAbort(null);
-    setSessionId(`sess-${crypto.randomUUID()}`);
+    setSessionId(`sess-${newId()}`);
   }
 
   return (

@@ -22,6 +22,12 @@ ok() { echo "OK: $*"; }
 [[ -f "$UI/package.json" ]] || fail "missing chat-ui package.json"
 [[ -f "$UI/src/lib/aura-gateway-adapter.ts" ]] || fail "missing adapter"
 [[ -f "$UI/src/lib/settings.ts" ]] || fail "missing settings module"
+[[ -f "$UI/src/lib/id.ts" ]] || fail "missing newId helper (insecure HTTP)"
+grep -Eq 'newId' "$UI/src/App.tsx" || fail "App must use newId (not bare crypto.randomUUID)"
+if grep -Eq 'crypto\.randomUUID' "$UI/src/App.tsx"; then
+  fail "App.tsx must not call crypto.randomUUID directly"
+fi
+
 [[ -f "$UI/src/components/SettingsDrawer.tsx" ]] || fail "missing SettingsDrawer"
 [[ -f "$UI/src/App.tsx" ]] || fail "missing App.tsx"
 [[ -f "$UI/src/index.css" ]] || fail "missing index.css (Tailwind)"

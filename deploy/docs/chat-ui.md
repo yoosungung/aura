@@ -60,7 +60,8 @@ GET /agent/v1/runs/:run_id/events
 ```
 
 lab: Gateway replicas=1(또는 sticky) — 프로세스 로컬 `run_id` registry.  
-Stop = 클라이언트 `AbortController`만 (서버 cancel 후속).
+Stop = 클라이언트 `AbortController`만 (서버 cancel 후속).  
+비보안 HTTP(`*.svc.cluster.local`)에서도 동작 — `crypto.randomUUID` 대신 `newId()` 폴백.
 
 ---
 
