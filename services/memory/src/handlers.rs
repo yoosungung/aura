@@ -2,11 +2,12 @@
 
 use crate::{
     embed::{embed_items, ActivePin},
+    graph::apply_entity_extraction,
     object_gc_batch_key,
     promote::promote_once,
     recall_request_ok, should_skip_object_gc,
     store::{store_items, RecordingClient, StoreItem},
-    ARCHIVE_TASK, CONSOLIDATE_TASK, OBJECT_GC_TASK, TTL_TASK,
+    ARCHIVE_TASK, CONSOLIDATE_TASK, GRAPH_WRITE_TASK, OBJECT_GC_TASK, TTL_TASK,
 };
 use serde_json::{json, Value};
 
@@ -244,6 +245,49 @@ pub fn handle_recall_request(raw: &[u8]) -> Result<(u16, String), String> {
         })
         .to_string(),
     ))
+}
+
+/// Graph write: entity extract → memory_nodes/edges INSERT (+ optional expire).
+pub fn handle_graph_write_request(raw: &[u8]) -> Result<(u16, String), String> {
+    let v = parse(raw)?;
+    let tenant = tenant_id(&v);
+    let id = req_id(&v);
+    if tenant.is_empty() {
+        return Ok((
+            400,
+            json!({"type":"memory.graph_write.error","error":"tenant_id_required"}).to_string(),
+        ));
+    }
+    let payload = v.get("payload").cloned().unwrap_or_else(|| v.clone());
+    let mut client = RecordingClient::default();
+    match apply_entity_extraction(&mut client, tenant, &payload) {
+        Ok(result) => Ok((
+            200,
+            json!({
+                "type": "memory.graph_write.done",
+                "id": id,
+                "tenant_id": tenant,
+                "payload": {
+                    "task": GRAPH_WRITE_TASK,
+                    "status": result.get("status").cloned().unwrap_or(json!("accepted")),
+                    "nodes": result.get("nodes").cloned().unwrap_or(json!([])),
+                    "edges": result.get("edges").cloned().unwrap_or(json!([])),
+                    "expired": result.get("expired").cloned().unwrap_or(json!([]))
+                }
+            })
+            .to_string(),
+        )),
+        Err(e) => Ok((
+            e.status(),
+            json!({
+                "type": "memory.graph_write.error",
+                "id": id,
+                "tenant_id": tenant,
+                "error": e.code()
+            })
+            .to_string(),
+        )),
+    }
 }
 
 pub fn handle_consolidate_request(raw: &[u8]) -> Result<(u16, String), String> {

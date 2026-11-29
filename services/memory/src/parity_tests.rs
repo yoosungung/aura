@@ -25,6 +25,7 @@ fn pipeline_subjects_order() {
     assert_eq!(EMBED_TASK, "aura.tasks.memory.embed");
     assert_eq!(RECALL_RPC, "aura.rpc.memory.recall");
     assert_eq!(CONSOLIDATE_TASK, "aura.tasks.memory.consolidate");
+    assert_eq!(GRAPH_WRITE_TASK, "aura.tasks.memory.graph_write");
     assert_eq!(TTL_TASK, "aura.tasks.memory.ttl");
     assert_eq!(ARCHIVE_TASK, "aura.tasks.memory.archive");
     assert_eq!(OBJECT_GC_TASK, "aura.tasks.memory.object_gc");
@@ -124,6 +125,17 @@ fn wire_handlers_stub_ok() {
     .unwrap();
     assert_eq!(st, 400);
     assert!(body.contains("similarity_only_forbidden"));
+
+    // graph write: entity extract → nodes/edges (no accepted_stub)
+    let (st, body) = handle_graph_write_request(
+        br#"{"id":"g1","tenant_id":"22222222-2222-2222-2222-222222222222","payload":{"text":"[[Person:Alice]]-works_at->[[Org:Acme]]"}}"#,
+    )
+    .unwrap();
+    assert_eq!(st, 200);
+    assert!(body.contains("memory.graph_write.done"));
+    assert!(body.contains("\"status\":\"accepted\""));
+    assert!(body.contains("aura.tasks.memory.graph_write"));
+    assert!(!body.contains("accepted_stub"));
 
     let (st, body) = handle_object_gc_request(
         br#"{"tenant_id":"t","payload":{"scope":"all","yyyy_mm_dd":"2026-11-28","ref_still_linked":true}}"#,

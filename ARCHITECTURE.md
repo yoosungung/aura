@@ -663,6 +663,8 @@ AND (valid_until IS NULL OR valid_until > now())
 
 핫 인덱스는 `valid_until IS NULL` partial과 맞춘다. 만료 임박 행은 배치가 `valid_until`을 설정해 핫 집합에서 제외한다.
 
+**쓰기 (M4)** — `memory_nodes`/`memory_edges` INSERT·`valid_until`·엔티티 추출은 svc-memory `graph` 모듈만 (§1 #5). 정본 [`deploy/docs/memory-graph-write.md`](deploy/docs/memory-graph-write.md). walk 한도와 충돌 없음.
+
 **순회 한도 (M1 고정 · 구현=M4)** — 본문 [`deploy/docs/memory-graph-traversal.md`](deploy/docs/memory-graph-traversal.md)
 
 | 가드 | 값 | 의미 |
