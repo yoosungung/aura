@@ -33,11 +33,19 @@ describe('listActiveAgents', () => {
     expect(agents[0].name).toBe('research-agent');
   });
 
-  it('falls back on error', async () => {
-    const agents = await listActiveAgents({
-      tenantId: 't1',
-      fetchImpl: async () => new Response('no', { status: 500 }),
-    });
-    expect(agents[0].version).toBe('1-nodejs');
+  it('returns empty when catalog missing or error (no fake agent)', async () => {
+    await expect(
+      listActiveAgents({
+        tenantId: 't1',
+        fetchImpl: async () => new Response('no', { status: 500 }),
+      }),
+    ).resolves.toEqual([]);
+    await expect(
+      listActiveAgents({
+        tenantId: 't1',
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ sources: [] }), { status: 200 }),
+      }),
+    ).resolves.toEqual([]);
   });
 });

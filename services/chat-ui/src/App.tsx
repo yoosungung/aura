@@ -13,6 +13,8 @@ import { listActiveAgents, type AgentSource } from '@/lib/sources';
 import { cn } from '@/lib/utils';
 import { useChatSettings } from '@/stores/settings';
 
+const NONE_VALUE = '';
+
 export function App() {
   const tenantId = useChatSettings((s) => s.tenantId);
   const principalId = useChatSettings((s) => s.principalId);
@@ -20,8 +22,9 @@ export function App() {
   const hydrate = useChatSettings((s) => s.hydrate);
 
   const [agents, setAgents] = useState<AgentSource[]>([]);
-  const [agentName, setAgentName] = useState('research-agent');
-  const [agentVersion, setAgentVersion] = useState('1-nodejs');
+  const [agentsLoaded, setAgentsLoaded] = useState(false);
+  const [agentName, setAgentName] = useState('');
+  const [agentVersion, setAgentVersion] = useState('');
   const [sessionId, setSessionId] = useState(() => `sess-${newId()}`);
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -30,18 +33,25 @@ export function App() {
   const [abort, setAbort] = useState<AbortController | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const hasAgent = Boolean(agentName && agentVersion);
+
   useEffect(() => {
     hydrate();
   }, [hydrate]);
 
   useEffect(() => {
     let cancelled = false;
+    setAgentsLoaded(false);
     listActiveAgents({ tenantId, adminBearer }).then((list) => {
       if (cancelled) return;
       setAgents(list);
+      setAgentsLoaded(true);
       if (list[0]) {
         setAgentName(list[0].name);
         setAgentVersion(list[0].version);
+      } else {
+        setAgentName('');
+        setAgentVersion('');
       }
     });
     return () => {
@@ -60,7 +70,7 @@ export function App() {
 
   async function onSend() {
     const text = input.trim();
-    if (!text || busy) return;
+    if (!text || busy || !hasAgent) return;
     setError(null);
     setInput('');
     const userMsg: ChatMessage = {
@@ -102,9 +112,15 @@ export function App() {
   }
 
   function onAgentChange(value: string) {
+    if (!value) {
+      setAgentName('');
+      setAgentVersion('');
+      setSessionId(`sess-${newId()}`);
+      return;
+    }
     const [name, version] = value.split('::');
-    setAgentName(name || 'research-agent');
-    setAgentVersion(version || '1-nodejs');
+    setAgentName(name || '');
+    setAgentVersion(version || '');
     setSessionId(`sess-${newId()}`);
   }
 
@@ -117,6 +133,15 @@ export function App() {
     setAbort(null);
     setSessionId(`sess-${newId()}`);
   }
+
+  const selectValue = hasAgent ? `${agentName}::${agentVersion}` : NONE_VALUE;
+  const emptyHint = !agentsLoaded
+    ? 'Loading agents…'
+    : agents.length === 0
+      ? 'No active agents. Activate one in Admin, then refresh.'
+      : !hasAgent
+        ? 'Select an agent to start chatting.'
+        : 'Start a conversation with the selected agent.';
 
   return (
     <div className="flex min-h-screen flex-col bg-[radial-gradient(circle_at_top_left,_#eef2ff,_transparent_42%),linear-gradient(165deg,#f8fafc,#e2e8f0)]">
@@ -131,21 +156,16 @@ export function App() {
           Agent
           <select
             className="h-9 min-w-[12rem] rounded-md border border-neutral-300 bg-white px-2 text-sm text-neutral-900"
-            value={`${agentName}::${agentVersion}`}
+            value={selectValue}
             onChange={(e) => onAgentChange(e.target.value)}
+            disabled={!agentsLoaded || agents.length === 0}
           >
+            <option value={NONE_VALUE}>None</option>
             {agents.map((a) => (
               <option key={a.id} value={`${a.name}::${a.version}`}>
                 {a.name} @ {a.version}
               </option>
             ))}
-            {!agents.some(
-              (a) => a.name === agentName && a.version === agentVersion,
-            ) && (
-              <option value={`${agentName}::${agentVersion}`}>
-                {agentName} @ {agentVersion}
-              </option>
-            )}
           </select>
         </label>
         <Button type="button" variant="outline" size="sm" onClick={onNewChat}>
@@ -164,7 +184,11 @@ export function App() {
       </header>
 
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col overflow-hidden">
-        <MessageThread messages={messages} busy={busy} />
+        <MessageThread
+          messages={messages}
+          busy={busy}
+          emptyHint={emptyHint}
+        />
         {error && (
           <p className={cn('px-4 text-sm text-red-600')} role="alert">
             {error}
@@ -173,6 +197,7 @@ export function App() {
         <Composer
           value={input}
           busy={busy}
+          disabled={!hasAgent}
           onChange={setInput}
           onSend={onSend}
           onStop={() => abort?.abort()}

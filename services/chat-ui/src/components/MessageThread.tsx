@@ -20,9 +20,14 @@ function textOf(parts: ContentPart[]): string {
 export type MessageThreadProps = {
   messages: ChatMessage[];
   busy: boolean;
+  emptyHint?: string;
 };
 
-export function MessageThread({ messages, busy }: MessageThreadProps) {
+export function MessageThread({
+  messages,
+  busy,
+  emptyHint = 'Start a conversation with the selected agent.',
+}: MessageThreadProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -32,7 +37,7 @@ export function MessageThread({ messages, busy }: MessageThreadProps) {
   if (!messages.length) {
     return (
       <section className="flex min-h-[280px] flex-1 items-center justify-center px-4 text-sm text-neutral-500">
-        Start a conversation with the selected agent.
+        {emptyHint}
       </section>
     );
   }

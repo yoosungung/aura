@@ -13,16 +13,7 @@ export type ListAgentsOpts = {
   fetchImpl?: typeof fetch;
 };
 
-const LAB_FALLBACK: AgentSource[] = [
-  {
-    id: 'lab-research-agent-1-nodejs',
-    name: 'research-agent',
-    version: '1-nodejs',
-    status: 'active',
-    kind: 'agent',
-  },
-];
-
+/** Active agents only. Empty catalog / error → [] (no lab fake fallback). */
 export async function listActiveAgents(opts: ListAgentsOpts): Promise<AgentSource[]> {
   const base = (opts.sourcesBase ?? '/v1').replace(/\/$/, '');
   const fetchImpl = opts.fetchImpl ?? fetch;
@@ -35,12 +26,12 @@ export async function listActiveAgents(opts: ListAgentsOpts): Promise<AgentSourc
           : {}),
       },
     });
-    if (!res.ok) return LAB_FALLBACK;
+    if (!res.ok) return [];
     const body = (await res.json()) as {
       sources?: Array<Record<string, unknown>>;
     };
     const rows = Array.isArray(body.sources) ? body.sources : [];
-    const agents = rows
+    return rows
       .filter(
         (r) =>
           r.kind === 'agent' &&
@@ -55,8 +46,7 @@ export async function listActiveAgents(opts: ListAgentsOpts): Promise<AgentSourc
         status: 'active',
         kind: 'agent',
       }));
-    return agents.length ? agents : LAB_FALLBACK;
   } catch {
-    return LAB_FALLBACK;
+    return [];
   }
 }

@@ -41,7 +41,7 @@ Admin ops: [`admin-ui.md`](admin-ui.md) (Chat **기능/탭 비범위**).
 Gateway invoke에 **`agent` + `version` 필수**.
 
 1. 메인 헤더: active agent 픽커 · New chat · Settings
-2. `GET /v1/sources` → active agents; 실패 시 lab 폴백 `research-agent` / `1-nodejs`
+2. `GET /v1/sources` → `kind=agent` · `status=active`만; **비어 있거나 실패 시 None** (가짜 lab 폴백 없음 · Send 비활성)
 3. Tenant · Principal · Admin bearer는 **Settings 드로어만** · `localStorage` 키 `aura.chat.settings`
 4. agent 변경·New chat → 새 `session_id` (New chat은 스레드 클리어)
 
