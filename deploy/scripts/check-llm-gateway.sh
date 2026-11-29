@@ -6,7 +6,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DOC="$ROOT/deploy/docs/llm-gateway.md"
 DESIGN="$ROOT/services/llm-gateway/DESIGN.md"
-CLIENT="$ROOT/services/llm-gateway/clients/client.js"
+CLIENT_JS="$ROOT/services/llm-gateway/clients/client.js"
+CLIENT_PY="$ROOT/services/llm-gateway/clients/client.py"
+CLIENT_JS_TEST="$ROOT/services/llm-gateway/clients/client.selftest.js"
+CLIENT_PY_TEST="$ROOT/services/llm-gateway/clients/test_client.py"
 RS_LIB="$ROOT/services/llm-gateway/src/lib.rs"
 RS_MAIN="$ROOT/services/llm-gateway/src/main.rs"
 RS_DF="$ROOT/services/llm-gateway/Dockerfile"
@@ -26,7 +29,10 @@ ok() { echo "OK: $*"; }
 
 [[ -f "$DOC" ]] || fail "missing $DOC"
 [[ -f "$DESIGN" ]] || fail "missing $DESIGN"
-[[ -f "$CLIENT" ]] || fail "missing $CLIENT"
+[[ -f "$CLIENT_JS" ]] || fail "missing $CLIENT_JS"
+[[ -f "$CLIENT_PY" ]] || fail "missing $CLIENT_PY"
+[[ -f "$CLIENT_JS_TEST" ]] || fail "missing $CLIENT_JS_TEST"
+[[ -f "$CLIENT_PY_TEST" ]] || fail "missing $CLIENT_PY_TEST"
 [[ -f "$RS_LIB" ]] || fail "missing Rust lib"
 [[ -f "$RS_MAIN" ]] || fail "missing Rust main"
 [[ -f "$RS_DF" ]] || fail "missing llm-gateway Dockerfile"
@@ -35,11 +41,25 @@ ok() { echo "OK: $*"; }
 [[ -f "$SVC" ]] || fail "missing $SVC"
 [[ -f "$KUST" ]] || fail "missing $KUST"
 
-grep -q 'assertFunctionLlmEgress\|provider_direct_forbidden' "$CLIENT" \
-  || fail "client must assertFunctionLlmEgress / provider_direct_forbidden"
-grep -q 'api.openai.com' "$CLIENT" || fail "client must blocklist api.openai.com"
-grep -q 'aura-llm-gateway' "$CLIENT" || fail "client must allow aura-llm-gateway"
-grep -q 'createLlmGatewayClient' "$CLIENT" || fail "client must export createLlmGatewayClient"
+grep -q 'assertFunctionLlmEgress\|provider_direct_forbidden' "$CLIENT_JS" \
+  || fail "client.js must assertFunctionLlmEgress / provider_direct_forbidden"
+grep -q 'api.openai.com' "$CLIENT_JS" || fail "client.js must blocklist api.openai.com"
+grep -q 'aura-llm-gateway' "$CLIENT_JS" || fail "client.js must allow aura-llm-gateway"
+grep -q 'createLlmGatewayClient' "$CLIENT_JS" || fail "client.js must export createLlmGatewayClient"
+grep -q 'await fetch(' "$CLIENT_JS" || fail "client.js default transport must await fetch (async)"
+grep -q 'assert_function_llm_egress\|provider_direct_forbidden' "$CLIENT_PY" \
+  || fail "client.py must assert_function_llm_egress / provider_direct_forbidden"
+grep -q 'api.openai.com' "$CLIENT_PY" || fail "client.py must blocklist api.openai.com"
+grep -q 'aura-llm-gateway' "$CLIENT_PY" || fail "client.py must allow aura-llm-gateway"
+grep -q 'create_llm_gateway_client' "$CLIENT_PY" || fail "client.py must export create_llm_gateway_client"
+grep -q 'httpx.AsyncClient' "$CLIENT_PY" || fail "client.py default transport must use httpx.AsyncClient"
+if grep -q 'urllib.request.urlopen\|urllib.request.Request' "$CLIENT_PY"; then
+  fail "client.py must not use sync urllib.request on default transport"
+fi
+(node "$CLIENT_JS_TEST") || fail "client.js selftest failed"
+PYTEST_PY=python3
+[[ -x "$ROOT/.venv/bin/python" ]] && PYTEST_PY="$ROOT/.venv/bin/python"
+(cd "$ROOT" && "$PYTEST_PY" -m pytest "$CLIENT_PY_TEST" -q) || fail "client.py pytest failed"
 
 grep -Eq 'chat_completions|ChatProvider' "$RS_LIB" || fail "Rust must implement chat completions"
 grep -Eqi 'rate|429|rate_limited|LlmRateLimiter' "$RS_LIB" || fail "Rust must rate-limit tenants"
@@ -100,5 +120,5 @@ grep -Eqi 'llm-gateway|LLM Gateway' "$EGRESS_DOC" || fail "egress doc must refer
 
 (cd "$ROOT" && cargo test -p aura-llm-gateway --quiet) || fail "cargo test -p aura-llm-gateway failed"
 
-ok "llm-gateway client egress guard + Rust RL/circuit + Deployment (lab≥1)"
+ok "llm-gateway client.js/py async egress + Rust RL/circuit + Deployment (lab≥1)"
 echo "check-llm-gateway: PASS"

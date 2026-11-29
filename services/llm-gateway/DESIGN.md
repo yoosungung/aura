@@ -61,7 +61,7 @@ Egress NP: [`deploy/docs/egress-block-verify.md`](../../deploy/docs/egress-block
 | `src/router.rs` | `aura-auto` 휴리스틱 · pin 하향 금지 |
 | `src/main.rs` | axum HTTP · `AURA_LLM_PROVIDERS_FILE` 로드 |
 | `src/parity_tests.rs` | Node selftest 패리티 |
-| `clients/client.js` / `clients/client.py` | Function egress 가드 · `chatCompletions` / `chat_completions` · `X-Aura-Route-Pin` |
+| `clients/client.js` / `clients/client.py` | Function egress 가드 · `chatCompletions` / `chat_completions` · `X-Aura-Route-Pin` · 기본 transport=js `fetch` / py `httpx.AsyncClient`(sync http 금지) · `client.selftest.js` · `test_client.py` |
 
 기본 쿼터: rate **20**/s · burst **40** (`DEFAULT_RATE_PER_SEC` / `DEFAULT_BURST`).  
 Deps: ConfigMap `providers[]` (또는 단일 `provider`) · `fallbackModels` · `routing` (`tiers`).
@@ -97,4 +97,7 @@ bash deploy/scripts/check-llm-gateway-fallback-billing.sh
 bash deploy/scripts/check-llm-gateway-router.sh
 cargo test -p aura-llm-gateway
 docker build -f services/llm-gateway/Dockerfile -t aura/llm-gateway:local .
+node services/llm-gateway/clients/client.selftest.js
+python -m pytest services/llm-gateway/clients/test_client.py
+bash deploy/scripts/check-llm-gateway.sh
 ```

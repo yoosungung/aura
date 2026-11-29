@@ -420,14 +420,22 @@ async def run_agent_turn(ctx: dict[str, Any], opts: dict[str, Any] | None = None
 
 
 async def _call_agent(agent_obj: Any, user_text: str) -> Any:
+    payload = {"messages": [{"role": "user", "content": user_text}]}
+    # Prefer ainvoke so GatewayChatModel._agenerate runs natively in fastapi loop.
+    ainvoke = getattr(agent_obj, "ainvoke", None)
+    if callable(ainvoke):
+        result = ainvoke(payload)
+        if isinstance(result, Awaitable):
+            return await result
+        return result
     invoke = getattr(agent_obj, "invoke", None)
     if callable(invoke):
-        result = invoke({"messages": [{"role": "user", "content": user_text}]})
+        result = invoke(payload)
         if isinstance(result, Awaitable):
             return await result
         return result
     if callable(agent_obj):
-        result = agent_obj({"messages": [{"role": "user", "content": user_text}]})
+        result = agent_obj(payload)
         if isinstance(result, Awaitable):
             return await result
         return result

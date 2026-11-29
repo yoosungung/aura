@@ -5,6 +5,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="$ROOT/services/agent-invoke/python"
 OUT_DIR="$ROOT/deploy/k8s/agent-invoke-py"
 OUT="$OUT_DIR/archive.zip"
+# Match deploy/k8s/runtime-envs python-fastapi-env (Alpine musl · CPython 3.13).
+ENV_IMG="${AURA_PYTHON_ENV_IMAGE:-ghcr.io/fission/python-fastapi-env:1.35.0}"
 mkdir -p "$OUT_DIR"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -24,10 +26,26 @@ cp "$SRC/requirements.txt" "$STAGE/" 2>/dev/null || true
 (
   cd "$STAGE"
   # Default: vendor nats-py only (storagesvc URL Package). full=requirements.txt · 0=sources only.
-  if [[ "${BUILD_INSTALL_DEPS:-nats}" != "0" ]] && command -v pip3 >/dev/null 2>&1; then
+  # Never pip -t on macOS host — native wheels break in Alpine env (Exec format / libgcc).
+  if [[ "${BUILD_INSTALL_DEPS:-nats}" != "0" ]]; then
     if [[ "${BUILD_INSTALL_DEPS:-nats}" == "full" ]] && [[ -f requirements.txt ]]; then
-      pip3 install -r requirements.txt -t "$STAGE" >/dev/null
-    else
+      if ! command -v docker >/dev/null 2>&1; then
+        echo "FAIL: BUILD_INSTALL_DEPS=full needs docker ($ENV_IMG) to vendor musl wheels" >&2
+        exit 1
+      fi
+      docker run --rm \
+        -v "$STAGE:/stage" \
+        --entrypoint sh \
+        "$ENV_IMG" \
+        -c 'pip install --no-cache-dir -r /stage/requirements.txt -t /stage >/dev/null && find /stage -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null; true'
+    elif command -v docker >/dev/null 2>&1; then
+      docker run --rm \
+        -v "$STAGE:/stage" \
+        --entrypoint sh \
+        "$ENV_IMG" \
+        -c 'pip install --no-cache-dir "nats-py>=2.16,<3" -t /stage >/dev/null'
+    elif command -v pip3 >/dev/null 2>&1; then
+      echo "WARN: no docker — nats-py may be host-native; prefer docker for cluster deploys" >&2
       pip3 install 'nats-py>=2.16,<3' -t "$STAGE" >/dev/null
     fi
   fi

@@ -176,11 +176,56 @@ async def test_aura_auto_route_pin_redelivery():
         model="aura-auto",
         transport=transport,
     )
-    await model.invoke([{"role": "user", "content": "hi"}])
+    # Sync invoke (create_agent path) + async ainvoke both work.
+    model.invoke([{"role": "user", "content": "hi"}])
     assert "x-aura-route-pin" not in calls[0]["headers"]
     assert model.get_route_pin() == "complex"
-    await model.invoke([{"role": "user", "content": "again"}])
+    await model.ainvoke([{"role": "user", "content": "again"}])
     assert calls[1]["headers"]["x-aura-route-pin"] == "complex"
+
+    # Sync _generate must surface tool_calls for create_agent tool loop.
+    from langchain_core.messages import HumanMessage
+    from langchain_core.tools import tool as lc_tool
+
+    async def tool_transport(req):
+        assert req["body"].get("tools")
+        return {
+            "status": 200,
+            "body": {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "weather",
+                                        "arguments": '{"latitude":37.57,"longitude":126.98}',
+                                    },
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ]
+            },
+        }
+
+    @lc_tool
+    def weather(latitude: float, longitude: float) -> str:
+        """Get weather by coordinates."""
+        return "ok"
+
+    tool_model = create_gateway_chat_model(
+        base_url="http://aura-llm-gateway.aura.svc.cluster.local:8080",
+        tenant_id="tenant-a",
+        transport=tool_transport,
+    ).bind_tools([weather])
+    gen = tool_model._generate([HumanMessage(content="weather?")])
+    assert gen.generations[0].message.tool_calls
+    assert gen.generations[0].message.tool_calls[0]["name"] == "weather"
 
     seen_models = []
 

@@ -124,6 +124,7 @@ function createLlmGatewayClient(opts) {
           body,
         });
       }
+      // Async HTTP — parity with client.py httpx.AsyncClient (never block the event loop).
       const res = await fetch(`${base}${path}`, {
         method: 'POST',
         headers,

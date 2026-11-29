@@ -17,7 +17,7 @@ multi-env: [`multi-env-followup.md`](multi-env-followup.md).
 | Runtime image | `ghcr.io/fission/python-fastapi-env:1.35.0` |
 | Builder image | `ghcr.io/fission/python-fastapi-builder:1.35.0` (Environment에 부착; CI는 deployment zip) |
 | 엔트리 | `async def main(request: Request)` — Function `package.functionName: handler.main` |
-| Package | **deployment archive** zip — CI에서 `pip install -r requirements.txt -t <vendor>` (선택) |
+| Package | **deployment archive** zip — `BUILD_INSTALL_DEPS=full` 은 **docker `python-fastapi-env` 안에서 `pip -t`** (Alpine musl · CPython 3.13; host macOS/manylinux 휠 금지 · `AURA_PYTHON_ENV_IMAGE`) |
 | 소스 | `services/agent-invoke/python/` · `services/mcp-invoke/python/` |
 | Functions | `aura-agent-invoke-py` · `aura-mcp-invoke-py` · `aura-mcp-invoke-rpc-py` |
 | Environment | async=`aura-python-async` · sync=`aura-python-sync` |

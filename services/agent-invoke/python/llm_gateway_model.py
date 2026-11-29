@@ -5,10 +5,12 @@ Parity with nodejs/llm-gateway-model.js. aura-auto re-sends X-Aura-Route-Pin (M5
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import importlib.util
 import json
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Awaitable, Callable, Mapping, Sequence
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import (
@@ -21,15 +23,25 @@ from langchain_core.messages import (
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field, PrivateAttr
 
+
+def _run_coro_sync(coro: Awaitable[Any]) -> Any:
+    """LangChain create_agent uses sync invoke → needs sync _generate."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    # Already inside an event loop (Fission fastapi / pytest-asyncio).
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
 AUTO_MODEL = "aura-auto"
 
 
 def _load_gateway_client():
     here = Path(__file__).resolve().parent
-    candidates = [
-        here / "llm_gateway_client.py",  # archive layout
-        here.parents[1] / "llm-gateway" / "clients" / "client.py",  # monorepo
-    ]
+    candidates = [here / "llm_gateway_client.py"]  # archive layout
+    if len(here.parents) > 1:
+        candidates.append(here.parents[1] / "llm-gateway" / "clients" / "client.py")  # monorepo
     for path in candidates:
         if path.is_file():
             spec = importlib.util.spec_from_file_location("aura_llm_gateway_client", path)
@@ -178,6 +190,19 @@ class GatewayChatModel(BaseChatModel):
             max_tokens=self.max_tokens,
         )
 
+    def _plain_messages(self, rows: list[Mapping[str, Any]]) -> list[BaseMessage]:
+        converted: list[BaseMessage] = []
+        for row in rows:
+            role = row.get("role")
+            content = row.get("content") or ""
+            if role == "system":
+                converted.append(SystemMessage(content=str(content)))
+            elif role == "assistant":
+                converted.append(AIMessage(content=str(content)))
+            else:
+                converted.append(HumanMessage(content=str(content)))
+        return converted
+
     def _generate(
         self,
         messages: list[BaseMessage],
@@ -185,7 +210,8 @@ class GatewayChatModel(BaseChatModel):
         run_manager: Any = None,
         **kwargs: Any,
     ) -> ChatResult:
-        raise NotImplementedError("use async _agenerate")
+        # create_agent sync model node requires this (not async invoke).
+        return _run_coro_sync(self._agenerate(messages, stop=stop, run_manager=run_manager, **kwargs))
 
     async def _agenerate(
         self,
@@ -241,22 +267,17 @@ class GatewayChatModel(BaseChatModel):
         ai = AIMessage(content=content, tool_calls=tool_calls)
         return ChatResult(generations=[ChatGeneration(message=ai)])
 
-    async def invoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A003
-        # Preserve plain-message list used by older tests / gateway_direct callers.
+    def invoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A003
+        # Sync parity with BaseChatModel — create_agent calls this.
         if isinstance(input, list) and input and isinstance(input[0], Mapping):
-            converted: list[BaseMessage] = []
-            for row in input:
-                role = row.get("role")
-                content = row.get("content") or ""
-                if role == "system":
-                    converted.append(SystemMessage(content=str(content)))
-                elif role == "assistant":
-                    converted.append(AIMessage(content=str(content)))
-                else:
-                    converted.append(HumanMessage(content=str(content)))
-            result = await self._agenerate(converted)
-            msg = result.generations[0].message
-            return {"content": msg.content, "raw": None}
+            result = self._generate(self._plain_messages(input))
+            return {"content": result.generations[0].message.content, "raw": None}
+        return super().invoke(input, config=config, **kwargs)
+
+    async def ainvoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A003
+        if isinstance(input, list) and input and isinstance(input[0], Mapping):
+            result = await self._agenerate(self._plain_messages(input))
+            return {"content": result.generations[0].message.content, "raw": None}
         return await super().ainvoke(input, config=config, **kwargs)
 
 

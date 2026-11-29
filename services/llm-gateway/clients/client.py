@@ -115,23 +115,18 @@ class LlmGatewayClient:
             if isinstance(out, Awaitable):
                 return await out
             return out
-        import json
-        import urllib.request
+        # Async HTTP — must not block FastAPI / create_agent.ainvoke event loop (node uses fetch).
+        import httpx
 
-        data = json.dumps(body).encode("utf-8")
-        request = urllib.request.Request(
-            f"{self._base}{path}",
-            data=data,
-            headers=headers,
-            method="POST",
-        )
-        with urllib.request.urlopen(request) as resp:  # noqa: S310 — egress already gated
-            raw = resp.read().decode("utf-8")
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0)) as http:
+            resp = await http.post(f"{self._base}{path}", headers=headers, json=body)
             try:
-                payload = json.loads(raw) if raw else {}
-            except json.JSONDecodeError:
+                payload = resp.json() if resp.content else {}
+            except ValueError:
                 payload = {}
-            return {"status": getattr(resp, "status", 200), "body": payload}
+            if not isinstance(payload, dict):
+                payload = {}
+            return {"status": resp.status_code, "body": payload}
 
 
 def create_llm_gateway_client(
