@@ -4,10 +4,6 @@
 //! Live sqlx Pooler wiring is a follow-up; RecordingClient owns the wire shape.
 
 use crate::store::{with_tenant_tx, PgClient, StoreError};
-use crate::{
-    GRAPH_MAX_DEPTH, GRAPH_MAX_EDGES_TOTAL, GRAPH_MAX_NODES_TOTAL, GRAPH_PER_HOP_LIMIT,
-    GRAPH_SUPERNODE_DEGREE_CAP,
-};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use thiserror::Error;
@@ -549,6 +545,10 @@ pub fn apply_entity_extraction<C: PgClient>(
 mod tests {
     use super::*;
     use crate::store::RecordingClient;
+    use crate::{
+        GRAPH_MAX_DEPTH, GRAPH_MAX_EDGES_TOTAL, GRAPH_MAX_NODES_TOTAL, GRAPH_PER_HOP_LIMIT,
+        GRAPH_SUPERNODE_DEGREE_CAP,
+    };
 
     #[test]
     fn sql_contract_nodes_edges_expire() {
@@ -653,7 +653,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out["status"], "accepted");
-        assert!(out["edges"].as_array().unwrap().len() >= 1);
+        assert!(!out["edges"].as_array().unwrap().is_empty());
         let inserts: Vec<_> = client
             .calls
             .iter()
