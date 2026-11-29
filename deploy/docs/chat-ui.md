@@ -6,8 +6,8 @@
 Admin ops: [`admin-ui.md`](admin-ui.md) (Chat **기능/탭 비범위**).  
 선행: [`gateway-agent-invoke-e2e.md`](gateway-agent-invoke-e2e.md) — live SSE pump PASS.
 
-**이 문서 범위:** 테넌트 대화형 Chat SPA · Gateway `invoke`+SSE · agent/version 선택 · admin-ui nginx path 합류.  
-**Non-goals:** OpenAI `chat/completions` in façade · Admin UI Chat 탭 · 별도 `aura/chat-ui` Deployment · OIDC · Gateway cancel RPC · `aura-llm-gateway` 변경 · source 쓰기(activate/retire).
+**이 문서 범위:** 테넌트 대화형 Chat SPA · Gateway `invoke`+SSE · agent/version 선택 · admin-ui nginx path 합류 · prod 셸(Settings+localStorage).  
+**Non-goals:** OpenAI `chat/completions` in façade · Admin UI Chat 탭 · 별도 `aura/chat-ui` Deployment · OIDC · Gateway cancel RPC · `aura-llm-gateway` 변경 · source 쓰기(activate/retire) · assistant-ui(후속).
 
 ---
 
@@ -19,6 +19,7 @@ Admin ops: [`admin-ui.md`](admin-ui.md) (Chat **기능/탭 비범위**).
 | 배포 | **같은** `aura/admin-ui` nginx 이미지에 bake — **co-located static ≠ Admin Chat feature** |
 | 실행 | Gateway만 (`/agent/` → `aura-gateway`) |
 | 카탈로그 | `GET /v1/sources` 읽기 전용 (`kind=agent` · `status=active`) |
+| 스택 | admin-ui와 동일 계열 (Tailwind 4 · zustand · zod · RHF · lucide · cva) + chat 전용 `react-markdown` |
 | out LLM | 무관 (`aura-llm-gateway`는 Function egress) |
 
 ---
@@ -35,13 +36,14 @@ Admin ops: [`admin-ui.md`](admin-ui.md) (Chat **기능/탭 비범위**).
 
 ---
 
-## Agent 선택
+## Agent 선택 · Settings
 
-Gateway invoke에 **`agent` + `version` 필수**. UI 상단 픽커:
+Gateway invoke에 **`agent` + `version` 필수**.
 
-1. `GET /v1/sources` → active agents
-2. 실패 시 lab 폴백 `research-agent` / `1-nodejs` 수동 입력
-3. 턴 중 agent 변경 시 새 `session_id` 권장
+1. 메인 헤더: active agent 픽커 · New chat · Settings
+2. `GET /v1/sources` → active agents; 실패 시 lab 폴백 `research-agent` / `1-nodejs`
+3. Tenant · Principal · Admin bearer는 **Settings 드로어만** · `localStorage` 키 `aura.chat.settings`
+4. agent 변경·New chat → 새 `session_id` (New chat은 스레드 클리어)
 
 ---
 
@@ -57,7 +59,8 @@ GET /agent/v1/runs/:run_id/events
 → SSE data: { type: token|tool.started|tool.finished|run.completed|error, ... }
 ```
 
-lab: Gateway replicas=1(또는 sticky) — 프로세스 로컬 `run_id` registry.
+lab: Gateway replicas=1(또는 sticky) — 프로세스 로컬 `run_id` registry.  
+Stop = 클라이언트 `AbortController`만 (서버 cancel 후속).
 
 ---
 

@@ -21,16 +21,28 @@ ok() { echo "OK: $*"; }
 [[ -f "$DESIGN" ]] || fail "missing $DESIGN"
 [[ -f "$UI/package.json" ]] || fail "missing chat-ui package.json"
 [[ -f "$UI/src/lib/aura-gateway-adapter.ts" ]] || fail "missing adapter"
+[[ -f "$UI/src/lib/settings.ts" ]] || fail "missing settings module"
+[[ -f "$UI/src/components/SettingsDrawer.tsx" ]] || fail "missing SettingsDrawer"
 [[ -f "$UI/src/App.tsx" ]] || fail "missing App.tsx"
+[[ -f "$UI/src/index.css" ]] || fail "missing index.css (Tailwind)"
 [[ -f "$NGINX" ]] || fail "missing nginx.conf"
 [[ -f "$DOCKER" ]] || fail "missing admin-ui Dockerfile"
 
+grep -Eq '"zustand"' "$UI/package.json" || fail "chat-ui must depend on zustand (admin-ui stack)"
+grep -Eq '"tailwindcss"' "$UI/package.json" || fail "chat-ui must depend on tailwindcss"
+grep -Eq '"zod"' "$UI/package.json" || fail "chat-ui must depend on zod"
+grep -Eq '"lucide-react"' "$UI/package.json" || fail "chat-ui must depend on lucide-react"
+grep -Eq 'aura\.chat\.settings|localStorage' "$DOC" || fail "chat-ui.md must document Settings localStorage"
 grep -Eqi 'Non-goals' "$DOC" || fail "chat-ui.md must state Non-goals"
 grep -Eq '/chat/' "$DOC" || fail "chat-ui.md must lock /chat/ path"
 grep -Eq '/agent/' "$DOC" || fail "chat-ui.md must lock /agent/ path"
 grep -Eqi 'agent.*version|version.*agent' "$DOC" || fail "chat-ui.md must require agent/version picker"
 grep -Eqi 'co-located|bake|Admin Chat' "$DOC" || fail "chat-ui.md must distinguish co-locate ≠ Admin Chat"
 grep -Eq 'smoke-gateway-agent-invoke|SSE' "$DOC" || fail "chat-ui.md must gate on live SSE"
+# Main surface must not expose lab bearer field (Settings drawer only)
+if grep -Eq 'Admin bearer \(catalog\)' "$UI/src/App.tsx"; then
+  fail "App.tsx must not show Admin bearer on main surface"
+fi
 grep -Eqi 'Chat UI 기능|/chat/' "$ADMIN_DOC" || fail "admin-ui.md must mention /chat/ co-locate boundary"
 grep -Eq 'chat-ui' "$ARCH" || fail "ARCHITECTURE must name Chat UI"
 grep -Eq 'services/chat-ui' "$AGENTS" || fail "AGENTS must list services/chat-ui"

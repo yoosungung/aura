@@ -1,29 +1,23 @@
+import { MessageSquarePlus, Settings } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { Composer } from '@/components/Composer';
+import { MessageThread, type ChatMessage } from '@/components/MessageThread';
+import { SettingsDrawer } from '@/components/SettingsDrawer';
+import { Button } from '@/components/ui/button';
 import {
   createAuraGatewayAdapter,
-  type ContentPart,
-} from './lib/aura-gateway-adapter';
-import { listActiveAgents, type AgentSource } from './lib/sources';
-
-type ChatMessage = {
-  id: string;
-  role: 'user' | 'assistant';
-  content: ContentPart[];
-};
-
-const LAB_TENANT = '11111111-1111-4111-8111-111111111111';
-
-function textOf(parts: ContentPart[]): string {
-  return parts
-    .filter((p) => p.type === 'text')
-    .map((p) => (p.type === 'text' ? p.text : ''))
-    .join('');
-}
+} from '@/lib/aura-gateway-adapter';
+import { formatChatError } from '@/lib/settings';
+import { listActiveAgents, type AgentSource } from '@/lib/sources';
+import { cn } from '@/lib/utils';
+import { useChatSettings } from '@/stores/settings';
 
 export function App() {
-  const [tenantId, setTenantId] = useState(LAB_TENANT);
-  const [principalId, setPrincipalId] = useState('chat-lab');
-  const [adminBearer, setAdminBearer] = useState('ops-dev-token');
+  const tenantId = useChatSettings((s) => s.tenantId);
+  const principalId = useChatSettings((s) => s.principalId);
+  const adminBearer = useChatSettings((s) => s.adminBearer);
+  const hydrate = useChatSettings((s) => s.hydrate);
+
   const [agents, setAgents] = useState<AgentSource[]>([]);
   const [agentName, setAgentName] = useState('research-agent');
   const [agentVersion, setAgentVersion] = useState('1-nodejs');
@@ -33,6 +27,11 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [abort, setAbort] = useState<AbortController | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    hydrate();
+  }, [hydrate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -94,11 +93,7 @@ export function App() {
         );
       }
     } catch (err) {
-      if ((err as Error).name === 'AbortError') {
-        setError('stopped');
-      } else {
-        setError(String((err as Error).message || err));
-      }
+      setError(formatChatError(err));
     } finally {
       setBusy(false);
       setAbort(null);
@@ -112,35 +107,29 @@ export function App() {
     setSessionId(`sess-${crypto.randomUUID()}`);
   }
 
-  return (
-    <div className="app">
-      <header>
-        <h1 className="brand">Aura Chat</h1>
-        <p className="sub">Gateway invoke + SSE · not Admin ops</p>
-      </header>
+  function onNewChat() {
+    abort?.abort();
+    setMessages([]);
+    setError(null);
+    setInput('');
+    setBusy(false);
+    setAbort(null);
+    setSessionId(`sess-${crypto.randomUUID()}`);
+  }
 
-      <section className="bar">
-        <label>
-          Tenant
-          <input value={tenantId} onChange={(e) => setTenantId(e.target.value)} />
-        </label>
-        <label>
-          Principal
-          <input
-            value={principalId}
-            onChange={(e) => setPrincipalId(e.target.value)}
-          />
-        </label>
-        <label>
-          Admin bearer (catalog)
-          <input
-            value={adminBearer}
-            onChange={(e) => setAdminBearer(e.target.value)}
-          />
-        </label>
-        <label>
+  return (
+    <div className="flex min-h-screen flex-col bg-[radial-gradient(circle_at_top_left,_#eef2ff,_transparent_42%),linear-gradient(165deg,#f8fafc,#e2e8f0)]">
+      <header className="flex flex-wrap items-center gap-3 border-b border-neutral-200/80 bg-white/70 px-4 py-3 backdrop-blur">
+        <div className="min-w-0 flex-1">
+          <h1 className="font-[family-name:var(--font-display)] text-xl font-semibold tracking-tight text-neutral-900">
+            Aura Chat
+          </h1>
+          <p className="text-xs text-neutral-500">Gateway invoke + SSE</p>
+        </div>
+        <label className="grid gap-1 text-xs text-neutral-500">
           Agent
           <select
+            className="h-9 min-w-[12rem] rounded-md border border-neutral-300 bg-white px-2 text-sm text-neutral-900"
             value={`${agentName}::${agentVersion}`}
             onChange={(e) => onAgentChange(e.target.value)}
           >
@@ -158,61 +147,41 @@ export function App() {
             )}
           </select>
         </label>
-        <label>
-          Version (manual)
-          <input
-            value={agentVersion}
-            onChange={(e) => {
-              setAgentVersion(e.target.value);
-              setSessionId(`sess-${crypto.randomUUID()}`);
-            }}
-          />
-        </label>
-      </section>
+        <Button type="button" variant="outline" size="sm" onClick={onNewChat}>
+          <MessageSquarePlus className="size-3.5" />
+          New chat
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Settings className="size-3.5" />
+          Settings
+        </Button>
+      </header>
 
-      <section className="thread">
-        {messages.map((m) => (
-          <article key={m.id} className={`msg ${m.role}`}>
-            <div className="role">{m.role}</div>
-            <div>{textOf(m.content) || (m.role === 'assistant' && busy ? '…' : '')}</div>
-            {m.content
-              .filter((p) => p.type === 'tool-call')
-              .map((p) =>
-                p.type === 'tool-call' ? (
-                  <div key={p.toolCallId} className="tool">
-                    tool {p.toolName}: {p.status}
-                  </div>
-                ) : null,
-              )}
-          </article>
-        ))}
-      </section>
-
-      {error && <p className="error">{error}</p>}
-
-      <section className="composer">
-        <textarea
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col overflow-hidden">
+        <MessageThread messages={messages} busy={busy} />
+        {error && (
+          <p className={cn('px-4 text-sm text-red-600')} role="alert">
+            {error}
+          </p>
+        )}
+        <Composer
           value={input}
-          placeholder="Message…"
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) onSend();
-          }}
+          busy={busy}
+          onChange={setInput}
+          onSend={onSend}
+          onStop={() => abort?.abort()}
         />
-        <div className="actions">
-          <button type="button" disabled={busy || !input.trim()} onClick={onSend}>
-            Send
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={!busy}
-            onClick={() => abort?.abort()}
-          >
-            Stop
-          </button>
-        </div>
-      </section>
+      </main>
+
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+      />
     </div>
   );
 }
