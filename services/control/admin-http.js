@@ -121,6 +121,11 @@ function createAdminHandlers(opts = {}) {
       );
     }
 
+    const sourceGet = path.match(/^\/v1\/sources\/([^/]+)$/);
+    if (method === 'GET' && sourceGet) {
+      return getSource(client, tenantId, decodeURIComponent(sourceGet[1]));
+    }
+
     // Overlays before /:kind/:name — otherwise GET .../:uuid/overlays is stolen as versions list.
     const overlaysList = path.match(/^\/v1\/sources\/([^/]+)\/overlays$/);
     if (method === 'GET' && overlaysList) {
@@ -487,6 +492,28 @@ async function listSources(client, tenantId) {
   return { status: 200, body: { sources: rows } };
 }
 
+async function getSource(client, tenantId, sourceId) {
+  const row = await withTenantTx(client, tenantId, async (c) => {
+    const res = await c.query(
+      `SELECT id, tenant_id, kind, name, version, entrypoint, function, bundle_uri,
+              checksum, config, runtime, status, created_at
+         FROM source_meta
+        WHERE tenant_id = $1::uuid AND id = $2::uuid LIMIT 1`,
+      [tenantId, sourceId]
+    );
+    return res.rows && res.rows[0];
+  });
+  if (!row) return { status: 404, body: { error: 'source_not_found' } };
+  if (row.config && typeof row.config === 'string') {
+    try {
+      row.config = JSON.parse(row.config);
+    } catch {
+      row.config = {};
+    }
+  }
+  return { status: 200, body: { source: row } };
+}
+
 async function listSourceVersions(client, tenantId, kind, name) {
   const rows = await withTenantTx(client, tenantId, async (c) => {
     const res = await c.query(
@@ -555,7 +582,7 @@ async function downloadSourceBundle(client, objectStore, tenantId, actor, source
         name: row.name,
         version: row.version,
         checksum: row.checksum,
-        filename: `${row.kind}-${row.name}-${row.version}.bundle`,
+        filename: `${row.kind}-${row.name}-${row.version}.zip`,
         byte_length: buf.length,
         content_base64: Buffer.from(buf).toString('base64'),
       },

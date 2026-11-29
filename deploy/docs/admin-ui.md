@@ -101,8 +101,9 @@ Deployment `aura-control-admin` · ns `aura` · replicas≥2.
 | `POST` | `/v1/bundles/presign` | `{ upload_url, bundle_uri, headers }` |
 | `POST` | `/v1/sources` | INSERT pending · UNIQUE 409 |
 | `GET` | `/v1/sources` | 목록 |
+| `GET` | `/v1/sources/{id}` | 단건(prefill용 · config·entrypoint·function 포함) |
 | `GET` | `/v1/sources/{kind}/{name}` | 버전 타임라인 |
-| `GET` | `/v1/sources/{id}/bundle` | nodejs/python 객체 다운로드(`content_base64`) · custom 거부 · audit `source.bundle.download` |
+| `GET` | `/v1/sources/{id}/bundle` | nodejs/python 객체 다운로드(`content_base64` · `filename`=`{kind}-{name}-{version}.zip`) · custom 거부 · audit `source.bundle.download` |
 | `POST` | `/v1/sources/{id}/activate` | Garage sha256 서버 대조 후 active |
 | `POST` | `/v1/sources/{id}/retire` | body `reason` 필수 |
 | `GET` | `/v1/sources/{id}/overlays` | overlays |
@@ -188,8 +189,8 @@ append-only · FORCE RLS. activate / retire / overlay upsert·DELETE / source.cr
 
 | 규칙 | 내용 |
 |------|------|
-| Bundles | runtime 분기 · **Download scaffold (.zip)**(폴더+deps·**README**) · 등록 후 Activate / Sources CTA · **등록 따라 하기=각 scaffold README** ([`scaffolds/`](../../scaffolds/)) |
-| Sources | status·kind 필터 · 행/그룹에서 `GET /v1/sources/{kind}/{name}` 버전 타임라인 · **Create → `/bundles`** |
+| Bundles | runtime 분기 · **Download scaffold (.zip)** · **`?from=` prefill** · **Copy N overlays 체크(기본 ON, N=0 숨김)** · pending 생성 직후 PUT 복사 · 실패 시 source 유지+Retry |
+| Sources | status·kind 필터 · 타임라인 · **Create → `/bundles`** · **New version → `/bundles?from={id}`** |
 | Overlays | 목록 중심 · New/Edit **drawer** · Delete는 ConfirmDialog 유지 |
 | Audit | `GET /v1/audit?action=` 서버 필터 · source/overlay 리소스 딥링크 |
 | Tenant alias | `tenant_meta` DDL + POST/PATCH · 헤더/목록에 `display_name` |

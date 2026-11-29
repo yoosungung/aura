@@ -249,6 +249,15 @@ export function SourcesPage() {
                         </Button>
                       ) : null}
                       <Link
+                        to={`/bundles?from=${encodeURIComponent(s.id)}`}
+                        className={cn(
+                          'inline-flex h-8 items-center rounded-md border border-neutral-300 bg-white px-3 text-xs hover:bg-neutral-50'
+                        )}
+                        title="Prefill Bundles for a new version"
+                      >
+                        New version
+                      </Link>
+                      <Link
                         to={`/overlays?source=${encodeURIComponent(s.id)}`}
                         className={cn(
                           'inline-flex h-8 items-center rounded-md border border-neutral-300 bg-white px-3 text-xs hover:bg-neutral-50'

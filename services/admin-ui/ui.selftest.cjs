@@ -42,6 +42,7 @@ const sourcesPage = fs.readFileSync(
   'utf8'
 );
 assert.ok(/\/overlays\?source=/.test(sourcesPage), 'sources link to overlays');
+assert.ok(/\/bundles\?from=/.test(sourcesPage), 'sources New version → Bundles ?from=');
 assert.ok(/btn-create-source[\s\S]*to="\/bundles"|to="\/bundles"[\s\S]*Create/.test(sourcesPage), 'sources Create → Bundles');
 assert.ok(/btn-download-bundle|triggerBundleDownload/.test(sourcesPage), 'sources Download bundle');
 assert.ok(/ConfirmDialog/.test(sourcesPage), 'sources activate/retire ConfirmDialog');
@@ -87,6 +88,8 @@ const bundles = fs.readFileSync(
 assert.ok(/type="file"/.test(bundles), 'bundle file picker');
 assert.ok(/isCustom|runtime === 'custom'|runtime === \"custom\"/.test(bundles), 'bundles runtime split');
 assert.ok(/createCustomSourceSchema|src-function|Function name/.test(bundles), 'custom Function path');
+assert.ok(/prefillFromSource|prefill-banner|searchParams.*from|fromId/.test(bundles), 'bundles ?from= prefill');
+assert.ok(/copy-overlays|copyOverlaysBetweenSources|Retry copy/.test(bundles), 'bundles overlay copy checkbox+retry');
 assert.ok(/register\('function'\)|function: raw\.function/.test(bundles), 'custom posts function field');
 assert.ok(/sha256Checksum/.test(bundles), 'client checksum from file');
 assert.ok(/putBundle/.test(bundles), 'Garage PUT via putBundle');

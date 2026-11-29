@@ -140,6 +140,7 @@ function createMemoryStore() {
         /SELECT id, kind, name, version, runtime, bundle_uri, checksum, status\s+FROM source_meta/.test(
           text
         ) ||
+        /SELECT id, tenant_id, kind, name, version, entrypoint, function, bundle_uri/.test(text) ||
         /SELECT id, status, bundle_uri, checksum(?:, runtime, entrypoint(?:, function)?)?\s+FROM source_meta/.test(
           text
         ) ||
@@ -406,6 +407,25 @@ async function main() {
   assert.strictEqual(created.body.source.status, 'pending');
   const sourceId = created.body.source.id;
 
+  const got = await dispatch({
+    ...auth,
+    method: 'GET',
+    path: `/v1/sources/${sourceId}`,
+  });
+  assert.strictEqual(got.status, 200);
+  assert.strictEqual(got.body.source.id, sourceId);
+  assert.strictEqual(got.body.source.kind, 'agent');
+  assert.strictEqual(got.body.source.name, 'demo');
+  assert.strictEqual(got.body.source.entrypoint, 'main:factory');
+  assert.strictEqual(got.body.source.config.timeout_seconds, 30);
+
+  const missing = await dispatch({
+    ...auth,
+    method: 'GET',
+    path: '/v1/sources/00000000-0000-4000-8000-000000000099',
+  });
+  assert.strictEqual(missing.status, 404);
+
   const dup = await dispatch({
     ...auth,
     method: 'POST',
@@ -633,6 +653,7 @@ async function main() {
   });
   assert.strictEqual(zipDl.status, 200);
   assert.strictEqual(zipDl.body.checksum, goodChecksum);
+  assert.strictEqual(zipDl.body.filename, 'agent-demo-1.0.0.zip');
   assert.strictEqual(
     Buffer.from(zipDl.body.content_base64, 'base64').toString('utf8'),
     blob.toString('utf8')
