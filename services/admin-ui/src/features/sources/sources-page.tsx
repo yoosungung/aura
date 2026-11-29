@@ -158,7 +158,7 @@ export function SourcesPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-3">
-            <div className="space-y-2">
+            <div className="space-y-1">
               <Label htmlFor="filter-status">Status</Label>
               <select
                 id="filter-status"
@@ -172,7 +172,7 @@ export function SourcesPage() {
                 <option value="retired">retired</option>
               </select>
             </div>
-            <div className="space-y-2">
+            <div className="space-y-1">
               <Label htmlFor="filter-kind">Kind</Label>
               <select
                 id="filter-kind"

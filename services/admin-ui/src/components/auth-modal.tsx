@@ -72,7 +72,7 @@ export function AuthModal() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <Label htmlFor="auth-modal-token">Bearer token</Label>
               <Input
                 id="auth-modal-token"

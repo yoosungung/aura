@@ -170,7 +170,7 @@ export function OverlaysPage() {
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="space-y-2">
+        <div className="space-y-1">
           <Label htmlFor="ov-source">Source</Label>
           <select
             id="ov-source"
@@ -261,7 +261,7 @@ export function OverlaysPage() {
           }
         >
           <div className="space-y-3">
-            <div className="space-y-2">
+            <div className="space-y-1">
               <Label htmlFor="ov-principal">Principal</Label>
               <Input
                 id="ov-principal"
@@ -270,7 +270,7 @@ export function OverlaysPage() {
                 onChange={(e) => setPrincipalId(e.target.value)}
               />
             </div>
-            <div className="space-y-2">
+            <div className="space-y-1">
               <Label htmlFor="ov-secrets-ref">Secrets ref</Label>
               <Input
                 id="ov-secrets-ref"
