@@ -498,7 +498,7 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 **Phase 5 (invoke 셸)** — 오케스트레이터만
 
 - [x] `agent-invoke/rs` · `mcp-invoke/rs` — envelope · allowlist · checkpoints GUC · Node/Python 워커 유지 (**로컬 패리티**)
-- [ ] Rust orch Function 이미지 · lab canary/cutover (현 **Node/Python** Function 유지)
+- [-] Rust orch Function 이미지 · lab canary/cutover — **won't-do** (agent/mcp Function = Node/Python 유지 · ticket ba106d9e)
 - [ ] Function live `check-agent-invoke.sh` / `check-mcp-invoke-dual.sh` canary 창 (**문서 보강 · 실행 범위 밖**)
 
 **Strangler 후반 (문서)**
