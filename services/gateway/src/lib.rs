@@ -478,3 +478,41 @@ pub async fn release_inflight_from_event(
     }
     rate_limiter.release(tenant_id, run_id).await
 }
+
+/// Startup NATS connect policy — pods may race NATS after sandbox/node restart.
+#[derive(Debug, Clone, Copy)]
+pub struct NatsConnectPolicy {
+    pub max_attempts: u32,
+    pub delay_ms: u64,
+}
+
+impl Default for NatsConnectPolicy {
+    fn default() -> Self {
+        Self {
+            max_attempts: 30,
+            delay_ms: 500,
+        }
+    }
+}
+
+/// Call `connect` up to `policy.max_attempts`, sleeping between failures.
+pub async fn connect_with_retry<T, E, F, Fut>(
+    policy: NatsConnectPolicy,
+    mut connect: F,
+) -> Result<T, E>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, E>>,
+{
+    let mut attempt = 0u32;
+    loop {
+        attempt += 1;
+        match connect().await {
+            Ok(v) => return Ok(v),
+            Err(e) if attempt >= policy.max_attempts.max(1) => return Err(e),
+            Err(_) => {
+                tokio::time::sleep(std::time::Duration::from_millis(policy.delay_ms)).await;
+            }
+        }
+    }
+}

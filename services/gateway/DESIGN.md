@@ -24,6 +24,7 @@
 | 감산 | 스트림 `run.completed`/`error`(종료) · SSE Drop(취소) · 이벤트 `done`/`error` → `InflightReleaseOnce`/`release` (멱등) |
 | 상태 | injectable `get`/`cas` (테스트=`MemoryKv`; 생산=NATS KV 권장) |
 | 스트림 | exact `aura.stream.<run_id>` — 와일드카드 금지 |
+| NATS 기동 | `connect_with_retry`(기본 30×500ms) — 샌드박스/노드 재시작 레이스에서 일회 `nats_unavailable` 방지 |
 
 ---
 

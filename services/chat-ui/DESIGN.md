@@ -32,7 +32,8 @@ UI primitive는 admin-ui를 **복사·축소** (공유 패키지 없음).
 | `src/stores/settings.ts` | zustand settings store |
 | `src/components/SettingsDrawer.tsx` | tenant/principal/bearer (메인 숨김) |
 | `src/components/MessageThread.tsx` | markdown · tools · auto-scroll |
-| `src/components/Composer.tsx` | Enter send · Stop |
+| `src/components/Composer.tsx` | Enter send · Stop · IME(`isComposing`/`keyCode` 229) 가드 |
+| `src/lib/composer-keys.ts` | Enter-to-send IME-safe 판정 |
 | `src/App.tsx` | 셸 조립 |
 | `vite.config.ts` | `base: '/chat/'` · Tailwind · `@` alias |
 

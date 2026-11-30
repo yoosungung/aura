@@ -1,6 +1,7 @@
 import { Send, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { shouldSendOnEnter } from '@/lib/composer-keys';
 
 export type ComposerProps = {
   value: string;
@@ -33,10 +34,9 @@ export function Composer({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            if (canSend) onSend();
-          }
+          if (!shouldSendOnEnter(e)) return;
+          e.preventDefault();
+          if (canSend) onSend();
         }}
       />
       <div className="mt-2 flex items-center justify-end gap-2">

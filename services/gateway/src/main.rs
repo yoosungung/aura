@@ -1,10 +1,11 @@
 //! aura-gateway — HTTP surface with JetStream publish + Core SSE pump.
 
 use aura_gateway::{
-    authorize_ws, build_resolve_request, handle_submit_http_with_runtime, is_terminal_invoke_event,
-    release_inflight_from_event, runtime_stamp_from_resolve, stream_payload_is_terminal,
-    InflightReleaseOnce, Limits, MemoryKv, Principal, RunRegistry, SseCancelRelease,
-    TenantRateLimiter, RPC_CONTROL_RESOLVE, TASK_AGENT_INVOKE,
+    authorize_ws, build_resolve_request, connect_with_retry, handle_submit_http_with_runtime,
+    is_terminal_invoke_event, release_inflight_from_event, runtime_stamp_from_resolve,
+    stream_payload_is_terminal, InflightReleaseOnce, Limits, MemoryKv, NatsConnectPolicy,
+    Principal, RunRegistry, SseCancelRelease, TenantRateLimiter, RPC_CONTROL_RESOLVE,
+    TASK_AGENT_INVOKE,
 };
 use async_nats::jetstream;
 use axum::extract::{Path, State};
@@ -51,7 +52,12 @@ async fn main() {
     });
 
     let nats_url = std::env::var("NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".into());
-    let (nats, js) = match async_nats::connect(&nats_url).await {
+    let (nats, js) = match connect_with_retry(NatsConnectPolicy::default(), || {
+        let url = nats_url.clone();
+        async move { async_nats::connect(url).await }
+    })
+    .await
+    {
         Ok(client) => {
             let js = jetstream::new(client.clone());
             tracing::info!("nats connected {nats_url}");
@@ -59,7 +65,7 @@ async fn main() {
         }
         Err(e) => {
             tracing::error!(
-                "nats connect failed ({nats_url}): {e} — publish/SSE live path unavailable"
+                "nats connect failed after retries ({nats_url}): {e} — publish/SSE live path unavailable"
             );
             (None, None)
         }
