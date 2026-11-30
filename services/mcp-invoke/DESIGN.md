@@ -43,7 +43,7 @@ resolve 한 번에 `source`(`entrypoint`·`bundle_uri`·`checksum`·`sig_uri`)�
 | 순서 | 조건 | 결과 |
 |------|------|------|
 | 1 | `cfg.mcp_endpoint` 또는 `transport=streamable_http` | JSON-RPC `tools/list`·`tools/call`. 제3자 서버 |
-| 2 | `entrypoint`가 `module.path:attr` | `sig_uri` 없음 → `bundle_untrusted`. checksum 불일치 → `bundle_checksum_mismatch`. 맞으면 `factory(cfg, secrets_ref)`의 `listTools`/`runTool` |
+| 2 | `entrypoint`가 `module.path:attr` | `sig_uri` 없음 → `bundle_untrusted`. checksum 불일치 → `bundle_checksum_mismatch`. 맞으면 `secrets_ref` materialize([`../secrets-resolver/`](../secrets-resolver/) · `k8s:secret/<name>`) 후 `factory(cfg, secrets)`의 `listTools`/`runTool` |
 | 3 | 테스트가 `listTools`/`runTool`을 주입 | 그 함수 |
 | 4 | 그 외 | `mcp_backend_missing` |
 
@@ -56,6 +56,7 @@ resolve 한 번에 `source`(`entrypoint`·`bundle_uri`·`checksum`·`sig_uri`)�
 ```bash
 bash deploy/scripts/check-mcp-invoke-dual.sh
 bash deploy/scripts/check-mcp-streamable-http.sh
+bash deploy/scripts/check-secrets-k8s-ref.sh
 bash deploy/scripts/check-python-env-parity.sh
 bash deploy/scripts/build-mcp-invoke-archive.sh
 bash deploy/scripts/build-mcp-invoke-python-archive.sh

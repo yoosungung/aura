@@ -130,6 +130,8 @@ async function invokeToolOnce(req, deps) {
     listTools: d.listTools,
     source: (resolved && resolved.source) || {},
     secrets_ref: (resolved && resolved.secrets_ref) || null,
+    resolveSecrets: d.resolveSecrets,
+    secretsMountRoot: d.secretsMountRoot,
     loadBundle: typeof d.loadBundle === 'function' ? d.loadBundle : defaultLoadBundle(tenantId, d),
   });
 

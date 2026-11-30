@@ -1,6 +1,33 @@
 'use strict';
 
 const crypto = require('crypto');
+const path = require('path');
+const fs = require('fs');
+
+function loadResolveSecrets() {
+  const candidates = [
+    path.join(__dirname, '..', '..', 'secrets-resolver', 'resolve-secrets.js'),
+    path.join(__dirname, 'resolve-secrets.js'),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return require(p).resolveSecrets;
+  }
+  return null;
+}
+
+function materializeSecrets(secretsRef, deps) {
+  const d = deps || {};
+  if (typeof d.resolveSecrets === 'function') {
+    return d.resolveSecrets(secretsRef);
+  }
+  const resolveSecrets = loadResolveSecrets();
+  if (typeof resolveSecrets !== 'function') {
+    return secretsRef == null ? null : secretsRef;
+  }
+  return resolveSecrets(secretsRef, {
+    mountRoot: d.secretsMountRoot || process.env.AURA_SECRETS_MOUNT_ROOT || '/secrets',
+  });
+}
 
 function isModuleEntrypoint(entrypoint) {
   if (typeof entrypoint !== 'string') return false;
@@ -50,7 +77,7 @@ function loadFactoryFromBundle(bytes, entrypoint) {
  * Signed bundle only. Caller has already required sig_uri.
  * @param {object} source
  * @param {object} cfg
- * @param {object} deps — loadBundle(source) -> bytes, secrets_ref
+ * @param {object} deps — loadBundle(source) -> bytes, secrets_ref, resolveSecrets?
  */
 async function openBundleFactory(source, cfg, deps) {
   const d = deps || {};
@@ -73,7 +100,8 @@ async function openBundleFactory(source, cfg, deps) {
     throw err;
   }
   const factory = loadFactoryFromBundle(body, source.entrypoint);
-  const instance = await Promise.resolve(factory(cfg, d.secrets_ref || null));
+  const secrets = materializeSecrets(d.secrets_ref || null, d);
+  const instance = await Promise.resolve(factory(cfg, secrets));
   if (!instance || typeof instance !== 'object') {
     const err = new Error('factory_instance_missing');
     err.status = 500;
@@ -105,5 +133,6 @@ module.exports = {
   isModuleEntrypoint,
   sha256Prefixed,
   loadFactoryFromBundle,
+  materializeSecrets,
   openBundleFactory,
 };

@@ -20,7 +20,7 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
 | `ROADMAP.md` | 수행 계획(마일스톤·순서·미결정 항목) | 루트 |
 | `<comp>/DESIGN.md` | 컴포넌트 *내부* 설계 + `## Commands` | 코드 진입 시: `services/memory/`, `services/control/`, `runtimes/` 등 |
 | `deploy/SETUP.md` | 클러스터 부트스트랩 런북 (NATS·KEDA·Fission) | `deploy/` |
-| `deploy/docs/` | 배포·스모크 **계획** 문서 (… · **tenant scaffold** [`tenant-bundle-scaffold.md`](deploy/docs/tenant-bundle-scaffold.md) · **multi-file zip** [`tenant-bundle-multifile.md`](deploy/docs/tenant-bundle-multifile.md) · **관리 UI** [`admin-ui.md`](deploy/docs/admin-ui.md) · **Chat UI** [`chat-ui.md`](deploy/docs/chat-ui.md) · **LLM 콘텐츠 라우터** [`llm-gateway-router.md`](deploy/docs/llm-gateway-router.md) · **GHCR 이미지** [`ghcr-images.md`](deploy/docs/ghcr-images.md) · **Gateway invoke E2E** [`gateway-agent-invoke-e2e.md`](deploy/docs/gateway-agent-invoke-e2e.md) · **외부 RAG MCP** [`external-rag-mcp.md`](deploy/docs/external-rag-mcp.md) · …) | `deploy/docs/` |
+| `deploy/docs/` | 배포·스모크 **계획** 문서 (… · **tenant scaffold** [`tenant-bundle-scaffold.md`](deploy/docs/tenant-bundle-scaffold.md) · **multi-file zip** [`tenant-bundle-multifile.md`](deploy/docs/tenant-bundle-multifile.md) · **관리 UI** [`admin-ui.md`](deploy/docs/admin-ui.md) · **Chat UI** [`chat-ui.md`](deploy/docs/chat-ui.md) · **LLM 콘텐츠 라우터** [`llm-gateway-router.md`](deploy/docs/llm-gateway-router.md) · **GHCR 이미지** [`ghcr-images.md`](deploy/docs/ghcr-images.md) · **Gateway invoke E2E** [`gateway-agent-invoke-e2e.md`](deploy/docs/gateway-agent-invoke-e2e.md) · **외부 RAG MCP** [`external-rag-mcp.md`](deploy/docs/external-rag-mcp.md) · **`secrets_ref` K8s** [`secrets-k8s-ref.md`](deploy/docs/secrets-k8s-ref.md) · …) | `deploy/docs/` |
 | `.github/workflows/images.yml` | 제품 이미지 GHCR 게시 (`latest` + `sha-<short>` · tagged **최근 3**) | `.github/workflows/` |
 | `scaffolds/` | 테넌트 agent/MCP **로컬 번들 샘플** + [`ALLOWED_PACKAGES.md`](scaffolds/ALLOWED_PACKAGES.md) allowlist (핀=`services/*/package.json`·`requirements.txt`) | 루트 |
 | `external_rags/` | 외부 RAG **통합 팩 카탈로그** (`<name>/{docs,install,register}/`) — 엔진 설치는 테넌트/업스트림 · 제품 `deploy/k8s` 비포함 · 계약 [`deploy/docs/external-rag-mcp.md`](deploy/docs/external-rag-mcp.md) | 루트 |
@@ -62,13 +62,15 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
 | `services/compliance/` | `compliance.erase` 초안 — OpenBao Transit crypto-shred + content_ref | `services/compliance/` |
 | `deploy/k8s/compliance-erase/` | `aura.tasks.compliance.erase` **별도 Deployment** (memory 파드 비포함 · durable `aura_compliance_erase` · ns `aura`) | `deploy/k8s/compliance-erase/` |
 | `services/mcp-invoke/` | `mcp_invoke` DESIGN + `nodejs/` · `python/` (async+RPC 공유 tool path · PG 금지) | `services/mcp-invoke/` |
+| `services/secrets-resolver/` | `secrets_ref` → map (`k8s:secret/<name>` · Fission mount) · mcp-invoke factory 직전 | `services/secrets-resolver/` |
+| `deploy/k8s/mcp-secrets/` | 랩 `aura-naver-search` Secret placeholder + SA/RBAC (`resourceNames`) | `deploy/k8s/mcp-secrets/` |
 | `services/object-store/` | 번들 `GetObject` + Pod LRU (`get-object` · `bundle-cache`) · activate는 캐시 없음 | `services/object-store/` |
 | `deploy/k8s/rustfs/` | **RustFS 단독** · 버킷 `aura-content` · Secret `aura-object-store-creds` (Barman `aura-pg` 제외 · CI 라이브 비의존) | `deploy/k8s/rustfs/` |
 | `deploy/docs/object-store-rustfs-migration.md` | Garage 제거 · RustFS 단독 이관 요건 (서비스 Rust 전환과 별개) | `deploy/docs/` |
 | `deploy/docs/service-rust-phase0.md` | 플랫폼 서비스 Rust **Phase 0** 기반 게이트 (workspace·CI·distroless·envelope/mTLS 패리티) | `deploy/docs/` |
 | `deploy/docs/service-rust-strangler-lab.md` | Rust Strangler **lab canary** 체크리스트 (shadow→canary→cutover→deprecate·롤백) | `deploy/docs/` |
 | `services/gateway/` | Gateway 내부 DESIGN + `run_id`/SSE/WS/principal (`aura-gateway` Rust) | `services/gateway/` |
-| `deploy/scripts/` | `install-runtime.sh` · `ensure-streams.sh` · `ensure-task-bridge-consumers.sh` · `apply-product.sh` · `check-*.sh` · `smoke-*.sh` (… · **svc-control resolve** · **admin-ui** · **admin-ui-mvp** · **`check-chat-ui`** · **control.resolve 브리지** · **agent_invoke** · **gateway** · **`smoke-gateway-agent-invoke`** · **`register-scaffold-bundles`** 포함) | `deploy/scripts/` |
+| `deploy/scripts/` | `install-runtime.sh` · `ensure-streams.sh` · `ensure-task-bridge-consumers.sh` · `apply-product.sh` · `check-*.sh` · `smoke-*.sh` (… · **svc-control resolve** · **admin-ui** · **admin-ui-mvp** · **`check-chat-ui`** · **`check-secrets-k8s-ref`** · **control.resolve 브리지** · **agent_invoke** · **gateway** · **`smoke-gateway-agent-invoke`** · **`register-scaffold-bundles`** 포함) | `deploy/scripts/` |
 
 규칙:
 

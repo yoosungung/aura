@@ -272,6 +272,25 @@ async function main() {
   assert.strictEqual(bundledCall.result.secrets_ref, 'secret://demo');
   assert.strictEqual(bundledCall.result.cfg_flag, true);
 
+  const k8sDeps = {
+    resolve: async () => ({
+      type: 'control.resolve.done',
+      cfg: { flag: true },
+      secrets_ref: 'k8s:secret/aura-naver-search',
+      source: bundleSource,
+    }),
+    loadBundle: async () => bundleBytes,
+    resolveSecrets: (ref) => {
+      assert.strictEqual(ref, 'k8s:secret/aura-naver-search');
+      return { client_id: 'id-lab', client_secret: 'sec-lab' };
+    },
+  };
+  const k8sCall = await invokeToolOnce(base, k8sDeps);
+  assert.deepStrictEqual(k8sCall.result.secrets_ref, {
+    client_id: 'id-lab',
+    client_secret: 'sec-lab',
+  });
+
   await assert.rejects(
     () =>
       invokeToolOnce(base, {

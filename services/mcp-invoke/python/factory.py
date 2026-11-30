@@ -54,6 +54,32 @@ def _ensure_object_store_path() -> None:
             return
 
 
+def _ensure_secrets_resolver_path() -> None:
+    here = Path(__file__).resolve().parent
+    for cand in (here, here.parent.parent / "secrets-resolver"):
+        if (cand / "resolve_secrets.py").exists():
+            p = str(cand)
+            if p not in sys.path:
+                sys.path.insert(0, p)
+            return
+
+
+def materialize_secrets(secrets_ref: Any, deps: dict | None = None) -> Any:
+    d = deps or {}
+    resolve = d.get("resolve_secrets") or d.get("resolveSecrets")
+    if callable(resolve):
+        return resolve(secrets_ref)
+    _ensure_secrets_resolver_path()
+    try:
+        from resolve_secrets import resolve_secrets  # type: ignore
+    except ImportError:
+        return secrets_ref
+    mount = d.get("secrets_mount_root") or d.get("secretsMountRoot")
+    if mount:
+        return resolve_secrets(secrets_ref, mount_root=str(mount))
+    return resolve_secrets(secrets_ref)
+
+
 def load_factory(source: str | bytes, entrypoint: str):
     _ensure_object_store_path()
     from bundle_zip import load_factory_from_bytes  # type: ignore
@@ -141,7 +167,8 @@ async def open_bundle(source: dict, cfg: dict, deps: dict) -> dict:
     if sha256_prefixed(body) != source.get("checksum"):
         raise _fail("bundle_checksum_mismatch")
     factory = load_factory(bytes(body), source["entrypoint"])
-    instance = factory(cfg, deps.get("secrets_ref"))
+    secrets = materialize_secrets(deps.get("secrets_ref"), deps)
+    instance = factory(cfg, secrets)
     if not isinstance(instance, dict):
         raise _fail("factory_instance_missing")
     return instance

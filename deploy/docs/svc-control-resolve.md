@@ -118,6 +118,8 @@ UNIQUE `(source_meta_id, principal_id)`. FORCE RLS.
 
 런타임은 resolve 후 `factory(cfg, secrets)` 호출. `secrets`는 `secrets_ref`를 SecretResolver로 해석한 결과(브리지/런타임 DESIGN). 하위호환 zero-arg·1-arg 허용.
 
+랩 1차 SecretResolver = **K8s Secret** (`k8s:secret/<name>` · Fission mount) — [`secrets-k8s-ref.md`](secrets-k8s-ref.md) · [`../../services/secrets-resolver/`](../../services/secrets-resolver/). OpenBao는 후속.
+
 ---
 
 ## 관리 HTTP (정본 · M6)

@@ -74,8 +74,8 @@ npm test
 
 1. **Sources** → kind=`mcp` · name=`naver-search` · version=`1`.
 2. **Overlays** → principal 선택/입력.
-3. **`secrets_ref`만** 넣는다 (예: 시크릿 스토어 참조 문자열). Client Id/Secret 평문 입력 칸이 있어도 **쓰지 않는다**.
-4. 저장.
+3. **`secrets_ref`만** 넣는다 — 랩 1차 예: **`k8s:secret/aura-naver-search`** ([`deploy/docs/secrets-k8s-ref.md`](../../deploy/docs/secrets-k8s-ref.md)). Client Id/Secret 평문 입력 칸이 있어도 **쓰지 않는다**.
+4. 저장. Secret `aura-naver-search`의 `client_id`/`client_secret`은 클러스터에서 별도 교체.
 
 ### 4) 라이브 호출 전
 
