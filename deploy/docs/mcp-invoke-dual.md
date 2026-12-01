@@ -133,6 +133,8 @@
 ## 검증
 
 ```bash
-./deploy/scripts/check-mcp-invoke.sh
-node services/mcp-invoke/handler.selftest.js
+./deploy/scripts/check-mcp-invoke-dual.sh
+node services/mcp-invoke/nodejs/handler.selftest.js
 ```
+
+Function live canary 창(정적=`check-mcp-invoke-dual.sh` · live RPC Warm/NATS assert=**실행 범위 밖**): [`service-rust-strangler-lab.md`](service-rust-strangler-lab.md).
