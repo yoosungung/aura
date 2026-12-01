@@ -212,6 +212,15 @@ API·세션 값은 그대로 UUID / `bundle_uri` / checksum. UI 첫 줄만 사�
 
 ---
 
+## DDL apply vs lab wipe
+
+| 경로 | 동작 |
+|------|------|
+| `apply-admin-ui.sh` / `apply-product.sh` | [`control_meta.sql`](../sql/control_meta.sql) **ensure only** (`CREATE IF NOT EXISTS`) — **행 유지** |
+| `init-control-meta.sh` | [`control_meta_reset.sql`](../sql/control_meta_reset.sql) DROP CASCADE 후 ensure — **랩 초기화 전용** |
+
+스키마 진화(ALTER)는 후속 migrate. 배포로 테넌트·번들·audit을 지우지 않는다.
+
 ## 검증
 
 ```bash
@@ -219,6 +228,9 @@ bash deploy/scripts/build-admin-images.sh
 bash deploy/scripts/check-admin-ui.sh
 bash deploy/scripts/check-admin-ui-mvp.sh
 bash deploy/scripts/apply-admin-ui.sh
+# lab wipe only when intentional:
+# bash deploy/scripts/init-control-meta.sh
+# bash deploy/scripts/register-scaffold-bundles.sh
 node services/control/admin-http.selftest.js
 node services/control/pooler-lookup.selftest.js
 node services/admin-ui/ui.selftest.cjs

@@ -72,6 +72,7 @@ bash deploy/scripts/build-admin-images.sh
 bash deploy/scripts/check-admin-ui.sh
 bash deploy/scripts/check-admin-ui-mvp.sh
 bash deploy/scripts/apply-admin-ui.sh
+# lab wipe only: bash deploy/scripts/init-control-meta.sh
 cd services/admin-ui && npm run sync:scaffolds && npm test && npm run build
 node services/admin-ui/ui.selftest.cjs
 node services/control/admin-http.selftest.js

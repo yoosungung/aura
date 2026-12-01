@@ -2,7 +2,7 @@
 
 계약: [ARCHITECTURE.md](../../ARCHITECTURE.md) §1 #6 · #11 · §2 · §3.3 · §6.1 · §9.2.  
 일정: [ROADMAP.md](../../ROADMAP.md) M3 resolve/브리지 · **M6 관리 HTTP + Pooler SELECT + audit**.  
-스키마·wire: [`deploy/docs/svc-control-resolve.md`](../../deploy/docs/svc-control-resolve.md) · DDL [`deploy/sql/control_meta.sql`](../../deploy/sql/control_meta.sql).  
+스키마·wire: [`deploy/docs/svc-control-resolve.md`](../../deploy/docs/svc-control-resolve.md) · DDL [`deploy/sql/control_meta.sql`](../../deploy/sql/control_meta.sql) (apply ensure) · 랩 wipe [`init-control-meta.sh`](../../deploy/scripts/init-control-meta.sh).
 관리 UI: [`deploy/docs/admin-ui.md`](../../deploy/docs/admin-ui.md) · MVP [`admin-ui-mvp.md`](../../deploy/docs/admin-ui-mvp.md).  
 브리지 Warm: [`deploy/docs/control-resolve-bridge.md`](../../deploy/docs/control-resolve-bridge.md) · [`deploy/k8s/control-resolve/`](../../deploy/k8s/control-resolve/).  
 §9.2: [`deploy/docs/nats-mtls-secrets.md`](../../deploy/docs/nats-mtls-secrets.md).
@@ -87,6 +87,7 @@ bash deploy/scripts/check-admin-ui.sh
 bash deploy/scripts/check-admin-ui-mvp.sh
 node services/control/admin-http.selftest.js
 node services/object-store/get-object.selftest.js
+bash deploy/scripts/init-control-meta.sh   # lab wipe only — not part of apply-product
 bash deploy/scripts/register-scaffold-bundles.sh
 cargo test -p aura-control
 docker build -f services/control/Dockerfile -t aura/control-admin:local .

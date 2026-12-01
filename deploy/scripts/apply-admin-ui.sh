@@ -11,7 +11,12 @@ need kubectl
 need python3
 need docker
 
-echo "== ensure control_meta DDL =="
+# Non-destructive ensure only (CREATE IF NOT EXISTS). Lab wipe: init-control-meta.sh.
+echo "== ensure control_meta DDL (preserve rows) =="
+if grep -Eqi 'DROP[[:space:]]+TABLE' "$SQL"; then
+  echo "FAIL: $SQL must not DROP TABLE on apply path — use init-control-meta.sh" >&2
+  exit 1
+fi
 PASS="$(kubectl -n aura get secret aura-pg-app -o jsonpath='{.data.password}' | python3 -c 'import sys,base64; print(base64.b64decode(sys.stdin.read()).decode())')"
 HOST="$(kubectl -n aura get cm aura-pg-dsn -o jsonpath='{.data.AURA_DATABASE_HOST}')"
 DB="$(kubectl -n aura get cm aura-pg-dsn -o jsonpath='{.data.AURA_DATABASE_NAME}')"
@@ -25,7 +30,8 @@ kubectl -n aura cp "$SQL" aura-admin-ddl:/tmp/control_meta.sql
 kubectl -n aura exec aura-admin-ddl -- \
   psql -h "$HOST" -U "$USER" -d "$DB" -v ON_ERROR_STOP=1 -f /tmp/control_meta.sql
 kubectl -n aura delete pod aura-admin-ddl --wait=false >/dev/null 2>&1 || true
-echo "OK: control_meta DDL"
+echo "OK: control_meta DDL ensured (rows preserved)"
+
 
 echo "== images =="
 bash "$ROOT/deploy/scripts/build-admin-images.sh"

@@ -24,7 +24,7 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
 | `.github/workflows/images.yml` | 제품 이미지 GHCR 게시 (`latest` + `sha-<short>` · tagged **최근 3**) | `.github/workflows/` |
 | `scaffolds/` | 테넌트 agent/MCP **로컬 번들 샘플** + [`ALLOWED_PACKAGES.md`](scaffolds/ALLOWED_PACKAGES.md) allowlist (핀=`services/*/package.json`·`requirements.txt`) | 루트 |
 | `external_rags/` | 외부 RAG **통합 팩 카탈로그** (`<name>/{docs,install,register}/`) — 엔진 설치는 테넌트/업스트림 · 제품 `deploy/k8s` 비포함 · 계약 [`deploy/docs/external-rag-mcp.md`](deploy/docs/external-rag-mcp.md) | 루트 |
-| `deploy/sql/` | 메모리·컨트롤·런타임 PG DDL (… · **`tenant_meta`/`source_meta`/`user_meta`/`control_audit`** · **`agent_checkpoints`**) | `deploy/sql/` |
+| `deploy/sql/` | 메모리·컨트롤·런타임 PG DDL (… · **`control_meta.sql` ensure** · **`control_meta_reset.sql` 랩 wipe** · **`agent_checkpoints`**) | `deploy/sql/` |
 | `deploy/k8s/` | **제품** 매니페스트 (NATS base · PG · memory/agent/mcp/gateway …) — 프로덕션 후보 | `deploy/k8s/` |
 | `deploy/k8s/base/` | NATS JetStream Kustomize | `deploy/k8s/base/` |
 | `deploy/k8s/runtime-envs/` | Fission 런타임×계급 공용 Environment — `aura-nodejs-async|sync` · `aura-python-async|sync` (후속 custom) | `deploy/k8s/runtime-envs/` |
@@ -70,7 +70,7 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
 | `deploy/docs/service-rust-phase0.md` | 플랫폼 서비스 Rust **Phase 0** 기반 게이트 (workspace·CI·distroless·envelope/mTLS 패리티) | `deploy/docs/` |
 | `deploy/docs/service-rust-strangler-lab.md` | Rust Strangler **lab canary** 체크리스트 (shadow→canary→cutover→deprecate·롤백) | `deploy/docs/` |
 | `services/gateway/` | Gateway 내부 DESIGN + `run_id`/SSE/WS/principal (`aura-gateway` Rust) | `services/gateway/` |
-| `deploy/scripts/` | `install-runtime.sh` · `ensure-streams.sh` · `ensure-task-bridge-consumers.sh` · `apply-product.sh` · `check-*.sh` · `smoke-*.sh` (… · **svc-control resolve** · **admin-ui** · **admin-ui-mvp** · **`check-chat-ui`** · **`check-secrets-k8s-ref`** · **control.resolve 브리지** · **agent_invoke** · **gateway** · **`smoke-gateway-agent-invoke`** · **`register-scaffold-bundles`** 포함) | `deploy/scripts/` |
+| `deploy/scripts/` | `install-runtime.sh` · `ensure-streams.sh` · `ensure-task-bridge-consumers.sh` · `apply-product.sh` · **`init-control-meta.sh`(랩 wipe)** · `check-*.sh` · `smoke-*.sh` (… · **svc-control resolve** · **admin-ui** · **`register-scaffold-bundles`** · **`smoke-gateway-agent-invoke`** 포함) | `deploy/scripts/` |
 
 규칙:
 

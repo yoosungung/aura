@@ -19,10 +19,10 @@ ok() { echo "OK: $*"; }
 [[ -f "$DESIGN" ]] || fail "missing $DESIGN"
 [[ -f "$ROADMAP" ]] || fail "missing $ROADMAP"
 
-# DDL: tables + FORCE RLS + tenant GUC
-grep -q 'CREATE TABLE source_meta' "$SQL" || fail "SQL must create source_meta"
-grep -q 'CREATE TABLE user_meta' "$SQL" || fail "SQL must create user_meta"
-grep -q 'CREATE TABLE control_audit' "$SQL" || fail "SQL must create control_audit"
+# DDL: tables + FORCE RLS + tenant GUC (non-destructive apply path)
+grep -Eq 'CREATE TABLE( IF NOT EXISTS)? source_meta' "$SQL" || fail "SQL must create source_meta"
+grep -Eq 'CREATE TABLE( IF NOT EXISTS)? user_meta' "$SQL" || fail "SQL must create user_meta"
+grep -Eq 'CREATE TABLE( IF NOT EXISTS)? control_audit' "$SQL" || fail "SQL must create control_audit"
 grep -q 'FORCE ROW LEVEL SECURITY' "$SQL" || fail "SQL must FORCE ROW LEVEL SECURITY"
 grep -q "current_setting('app.tenant_id'" "$SQL" || fail "RLS must use app.tenant_id GUC"
 grep -q 'UNIQUE (tenant_id, kind, name, version)' "$SQL" \
@@ -32,12 +32,18 @@ grep -Eqi 'secrets_ref' "$SQL" || fail "user_meta must have secrets_ref"
 grep -Eq 'runtime' "$SQL" || fail "source_meta must have runtime (M3.6 func-env)"
 grep -Eq 'chk_source_meta_runtime|nodejs.*python.*custom' "$SQL" \
   || fail "source_meta.runtime CHECK missing"
+if grep -Eqi 'DROP[[:space:]]+TABLE' "$SQL"; then
+  fail "control_meta.sql must not DROP TABLE — wipe is control_meta_reset.sql"
+fi
 if grep -Eqi '^[[:space:]]*(secret_value|api_key|secret_plain)[[:space:]]+' "$SQL"; then
   fail "SQL must not store plaintext secret columns"
 fi
 if grep -Eq "set_config\(\s*'app\.tenant_id'\s*,[^,]+,\s*false\s*\)|SET[[:space:]]+app\.tenant_id" "$SQL"; then
   fail "session-scoped tenant GUC forbidden in DDL"
 fi
+RESET="$ROOT/deploy/sql/control_meta_reset.sql"
+[[ -f "$RESET" ]] || fail "missing $RESET (lab wipe SoR)"
+grep -Eqi 'DROP[[:space:]]+TABLE' "$RESET" || fail "control_meta_reset.sql must DROP TABLE"
 
 # Doc: resolve wire + ownership + merge
 grep -Eqi 'aura\.rpc\.control\.resolve' "$DOC" || fail "doc must name aura.rpc.control.resolve"

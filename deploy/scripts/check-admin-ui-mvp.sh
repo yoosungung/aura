@@ -52,10 +52,13 @@ if grep -E '^\| `PUT` \| `/v1/sources/.*/user-meta' "$RESOLVE_DOC"; then
 fi
 grep -Eqi '폐기|discard' "$RESOLVE_DOC" || fail "svc-control-resolve.md must mark old paths as discarded"
 
-# DDL
-grep -q 'CREATE TABLE control_audit' "$SQL" || fail "SQL must create control_audit"
+# DDL (apply path: IF NOT EXISTS · wipe = control_meta_reset.sql)
+grep -Eq 'CREATE TABLE( IF NOT EXISTS)? control_audit' "$SQL" || fail "SQL must create control_audit"
 grep -q 'FORCE ROW LEVEL SECURITY' "$SQL" || fail "SQL must FORCE RLS"
 grep -q "current_setting('app.tenant_id'" "$SQL" || fail "RLS must use app.tenant_id"
+if grep -Eqi 'DROP[[:space:]]+TABLE' "$SQL"; then
+  fail "control_meta.sql must not DROP TABLE on apply path"
+fi
 
 # ARCHITECTURE / ROADMAP / AGENTS
 grep -Eqi 'aura-control-admin|admin-ui-mvp|admin-ui\.md|control_audit' "$ARCH" \

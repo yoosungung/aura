@@ -48,8 +48,8 @@ grep -Eqi 'NATS.*KV|JetStream KV|quota' "$DOC" || fail "doc must discuss NATS KV
 grep -Eqi 'Gateway만|Gateway only|aura.rpc.gateway.quota' "$DOC" || fail "doc must lock Phase2 quota via Gateway"
 grep -Eqi 'React|Vite|Tailwind|Zod|TanStack|Zustand' "$DOC" || fail "doc must lock React stack"
 
-# DDL
-grep -q 'CREATE TABLE control_audit' "$SQL" || fail "SQL must create control_audit"
+# DDL (apply ensure · wipe = init-control-meta.sh)
+grep -Eq 'CREATE TABLE( IF NOT EXISTS)? control_audit' "$SQL" || fail "SQL must create control_audit"
 grep -q 'FORCE ROW LEVEL SECURITY' "$SQL" || fail "SQL must FORCE RLS"
 
 # ARCHITECTURE / ROADMAP / AGENTS
@@ -96,6 +96,23 @@ if grep -Eq 'aura-admin-ui-dist|aura-admin-ui-nginx' "$UI_DEP"; then
 fi
 if grep -Eq 'create configmap aura-control-admin-app|create configmap aura-admin-ui-dist' "$APPLY"; then
   fail "apply-admin-ui.sh must not create code ConfigMaps"
+fi
+# Deploy must preserve control meta rows; wipe is init-control-meta.sh only.
+SQL_CTRL="$ROOT/deploy/sql/control_meta.sql"
+RESET_SQL="$ROOT/deploy/sql/control_meta_reset.sql"
+INIT="$ROOT/deploy/scripts/init-control-meta.sh"
+[[ -f "$SQL_CTRL" ]] || fail "missing $SQL_CTRL"
+[[ -f "$RESET_SQL" ]] || fail "missing $RESET_SQL"
+[[ -f "$INIT" ]] || fail "missing $INIT"
+if grep -Eqi 'DROP[[:space:]]+TABLE' "$SQL_CTRL"; then
+  fail "control_meta.sql must not DROP TABLE (apply path preserves data)"
+fi
+grep -Eqi 'CREATE TABLE IF NOT EXISTS' "$SQL_CTRL" || fail "control_meta.sql must use CREATE TABLE IF NOT EXISTS"
+grep -Eqi 'DROP[[:space:]]+TABLE' "$RESET_SQL" || fail "control_meta_reset.sql must DROP TABLE"
+grep -q 'control_meta_reset' "$INIT" || fail "init-control-meta.sh must apply control_meta_reset"
+if grep -E '^[[:space:]]*(bash[[:space:]]+)?\$\{?ROOT\}?/deploy/scripts/init-control-meta\.sh' "$APPLY" \
+  || grep -E '^[[:space:]]*bash[[:space:]].*init-control-meta\.sh' "$APPLY"; then
+  fail "apply-admin-ui.sh must not invoke init-control-meta (wipe)"
 fi
 
 # Code invariants (admin HTTP server = Rust; checksum activate contract stays in docs)

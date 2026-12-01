@@ -1,18 +1,13 @@
 -- control meta: tenant_meta + source_meta + user_meta + control_audit + RLS
 -- Contract: ARCHITECTURE §1 #6 · §6.1 · deploy/docs/svc-control-resolve.md · deploy/docs/admin-ui.md
 -- Non-goals: ACL/membership · OIDC. Admin HTTP + resolve Pooler = M6+.
--- Idempotent for smoke/dev (DROP CASCADE). Production migrate path is later.
+-- Apply path: non-destructive (CREATE IF NOT EXISTS). Lab wipe: control_meta_reset.sql + init-control-meta.sh.
 
 BEGIN;
 
-DROP TABLE IF EXISTS control_audit CASCADE;
-DROP TABLE IF EXISTS user_meta CASCADE;
-DROP TABLE IF EXISTS source_meta CASCADE;
-DROP TABLE IF EXISTS tenant_meta CASCADE;
-
 -- Ops tenant catalog (alias). id = tenant UUID used everywhere else.
 -- Platform ops table: RLS policies allow ALL (grants only to control-admin role).
-CREATE TABLE tenant_meta (
+CREATE TABLE IF NOT EXISTS tenant_meta (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   display_name  TEXT NOT NULL,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -20,7 +15,7 @@ CREATE TABLE tenant_meta (
   CONSTRAINT chk_tenant_meta_display_name CHECK (char_length(btrim(display_name)) >= 1)
 );
 
-CREATE INDEX idx_tenant_meta_display_name ON tenant_meta (display_name);
+CREATE INDEX IF NOT EXISTS idx_tenant_meta_display_name ON tenant_meta (display_name);
 
 ALTER TABLE tenant_meta ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenant_meta FORCE ROW LEVEL SECURITY;
@@ -32,7 +27,7 @@ CREATE POLICY tenant_meta_ops_all ON tenant_meta
   WITH CHECK (true);
 
 -- Immutable versioned bundle/code definition (per tenant).
-CREATE TABLE source_meta (
+CREATE TABLE IF NOT EXISTS source_meta (
   id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id    UUID NOT NULL,
   kind         TEXT NOT NULL,
@@ -67,9 +62,9 @@ CREATE TABLE source_meta (
   CONSTRAINT uq_source_meta_tenant_kind_name_version UNIQUE (tenant_id, kind, name, version)
 );
 
-CREATE INDEX idx_source_meta_lookup
+CREATE INDEX IF NOT EXISTS idx_source_meta_lookup
   ON source_meta (tenant_id, kind, name, version);
-CREATE INDEX idx_source_meta_status
+CREATE INDEX IF NOT EXISTS idx_source_meta_status
   ON source_meta (tenant_id, status);
 
 ALTER TABLE source_meta ENABLE ROW LEVEL SECURITY;
@@ -82,7 +77,7 @@ CREATE POLICY source_meta_tenant_isolation ON source_meta
   WITH CHECK (tenant_id::text = current_setting('app.tenant_id', true));
 
 -- Mutable per-principal config overlay (secrets_ref only — never plaintext).
-CREATE TABLE user_meta (
+CREATE TABLE IF NOT EXISTS user_meta (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id       UUID NOT NULL,
   source_meta_id  UUID NOT NULL REFERENCES source_meta (id) ON DELETE CASCADE,
@@ -93,7 +88,7 @@ CREATE TABLE user_meta (
   CONSTRAINT uq_user_meta_source_principal UNIQUE (source_meta_id, principal_id)
 );
 
-CREATE INDEX idx_user_meta_principal
+CREATE INDEX IF NOT EXISTS idx_user_meta_principal
   ON user_meta (tenant_id, principal_id);
 
 ALTER TABLE user_meta ENABLE ROW LEVEL SECURITY;
@@ -106,7 +101,7 @@ CREATE POLICY user_meta_tenant_isolation ON user_meta
   WITH CHECK (tenant_id::text = current_setting('app.tenant_id', true));
 
 -- Append-only admin audit (app UPDATE/DELETE forbidden).
-CREATE TABLE control_audit (
+CREATE TABLE IF NOT EXISTS control_audit (
   id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id      UUID NOT NULL,
   actor          TEXT NOT NULL,
@@ -117,7 +112,7 @@ CREATE TABLE control_audit (
   at             TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX idx_control_audit_tenant_at
+CREATE INDEX IF NOT EXISTS idx_control_audit_tenant_at
   ON control_audit (tenant_id, at DESC);
 
 ALTER TABLE control_audit ENABLE ROW LEVEL SECURITY;

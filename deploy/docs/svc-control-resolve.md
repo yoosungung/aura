@@ -2,7 +2,8 @@
 
 계약: [ARCHITECTURE.md](../../ARCHITECTURE.md) §1 #6 · #11 · §2 · §3.3 · §6.1 · §7 · §9.2.  
 일정: [ROADMAP.md](../../ROADMAP.md) M3 첫 항목.  
-DDL: [`../sql/control_meta.sql`](../sql/control_meta.sql).  
+DDL: [`../sql/control_meta.sql`](../sql/control_meta.sql) (apply ensure · non-destructive).  
+Lab wipe: [`../sql/control_meta_reset.sql`](../sql/control_meta_reset.sql) · `bash deploy/scripts/init-control-meta.sh`.
 내부: [`../../services/control/DESIGN.md`](../../services/control/DESIGN.md).  
 번들 객체 경로: [`object-store-content-ref.md`](object-store-content-ref.md) `bundles/` prefix.
 
