@@ -115,3 +115,5 @@ Subject: **`aura.stream.<run_id>`** — NATS **Core** only. JetStream/`AURA_EVEN
 ./deploy/scripts/check-agent-invoke.sh
 node services/agent-invoke/handler.selftest.js
 ```
+
+Function live canary 창(정적=`check-agent-invoke.sh` · live NATS/stream assert=**실행 범위 밖**): [`service-rust-strangler-lab.md`](service-rust-strangler-lab.md).

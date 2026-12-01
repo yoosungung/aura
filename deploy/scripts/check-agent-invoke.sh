@@ -12,6 +12,7 @@ INVOKE_DIR="$ROOT/services/agent-invoke/nodejs"
 K8S_DIR="$ROOT/deploy/k8s/agent-invoke"
 ARCH="$ROOT/ARCHITECTURE.md"
 ROADMAP="$ROOT/ROADMAP.md"
+STRANGLER="$ROOT/deploy/docs/service-rust-strangler-lab.md"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "OK: $*"; }
@@ -103,6 +104,16 @@ grep -Eq 'agent-invoke-mqt\.md' "$ARCH" || fail "ARCHITECTURE must link agent-in
 grep -Eq '\[x\].*`agent_invoke` MQT' "$ROADMAP" \
   || fail "ROADMAP M3 agent_invoke MQT checkbox must be [x]"
 grep -Eq 'M3\.5|createAgent|archive' "$ROADMAP" || fail "ROADMAP must mention M3.5 / createAgent / archive"
+
+[[ -f "$STRANGLER" ]] || fail "missing $STRANGLER"
+grep -Eqi 'Function live canary' "$STRANGLER" \
+  || fail "strangler-lab must document Function live canary window"
+grep -q 'check-agent-invoke.sh' "$STRANGLER" \
+  || fail "strangler-lab Function live canary must cite check-agent-invoke.sh"
+grep -Eqi '실행 범위 밖|out of scope|not executed' "$STRANGLER" \
+  || fail "strangler-lab must mark live canary execution out of scope"
+grep -Eq '\[x\].*Function live `check-agent-invoke\.sh`' "$ROADMAP" \
+  || fail "ROADMAP Phase 5 Function live canary docs checkbox must be [x]"
 
 ok "agent_invoke DESIGN + MQT + archive + createAgent + PG scoped"
 echo "check-agent-invoke: PASS"

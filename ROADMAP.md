@@ -51,6 +51,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-29 | **createAgent → LLM Gateway(ollama) + MCP tool 스트림** — Node/Python `runTurn` · archive 재빌드 · scaffold weather/naver · lab E2E 경로 | [`agent-invoke-create-agent.md`](deploy/docs/agent-invoke-create-agent.md) · [`services/agent-invoke/`](services/agent-invoke/) |
 | 2026-11-29 | **inflight `release` 본배선** — terminal stream/event + **SSE cancel Drop** → `release_once`(멱등) · live done 구독 병행 | [`gateway-inflight-release.md`](deploy/docs/gateway-inflight-release.md)·`check-gateway-inflight-release.sh` · `services/gateway/` |
 | 2026-11-29 | **Chat UI prod 셸** — Settings+localStorage · active-only agent 픽커(빈 카탈로그=Send 비활성) · 비보안 HTTP `newId()` · admin-ui 스택 정렬 | [`chat-ui.md`](deploy/docs/chat-ui.md)·`check-chat-ui.sh` · [`services/chat-ui/`](services/chat-ui/) |
+| 2026-12-01 | **Function live canary 창 문서** — `check-agent-invoke.sh` / `check-mcp-invoke-dual.sh` 정적 vs live 체크리스트 · **실행 범위 밖** · Pooler/S3 후속 경계 | [`service-rust-strangler-lab.md`](deploy/docs/service-rust-strangler-lab.md) |
 | 2026-11-29 | **Rust orch Function won't-do** — agent/mcp Function 이미지·canary/cutover **취소** · Node/Python 유지 (factory `ba106d9e`) | 플랫폼 서비스 Rust 전환 Phase 5 |
 | 2026-11-28 | **capture inline pipeline 계획** — capture **한 프로세스** 순차(extract→동기 Gateway embed→store 모듈 PG). store/embed **단독 JetStream Deployment 퇴역** 목표. 로컬 K8s **replicas=1** 고정. ARCHITECTURE §5 개정은 착수 PR | [`deploy/docs/memory-capture-inline-pipeline.md`](deploy/docs/memory-capture-inline-pipeline.md) |
 | 2026-11-28 | **memory 배치 = CronJob only (one-shot)** — consolidate/TTL/archive/object_gc · UTC **일 1회** · Job이 `/aura-memory-*` 직접 실행 · **상시 Deployment/NATS 스케줄러 없음**. (초기안 publish→Deployment consumer는 철회) | [`deploy/docs/memory-batch-cronjobs.md`](deploy/docs/memory-batch-cronjobs.md) |
@@ -469,7 +470,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | control resolve/admin | resolve **Rust** · `pooler_select` SQL · StubPooler/RecordingClient · **sqlx DSN=후속** · admin live 경로 있음 |
 | memory SQL | store/embed/consolidate/graph **실 SQL + RecordingClient** · **live sqlx=후속** |
 | sqlx | Phase 3–5 **후순위**(단위/가드 우선 · live Pooler DSN 본배선 후속) |
-| Strangler 문서 | shadow→canary→cutover→deprecate→롤백 · lab `check-*.sh` 목록 **보강됨** · Function live canary **실행 범위 밖** |
+| Strangler 문서 | shadow→canary→cutover→deprecate→롤백 · lab `check-*.sh` · Function live canary **문서 완료** · live **실행**은 후속 |
 
 **범위 (포함)**
 
@@ -530,7 +531,7 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 
 - [x] `agent-invoke/rs` · `mcp-invoke/rs` — envelope · allowlist · checkpoints GUC · Node/Python 워커 유지 (**로컬 패리티**)
 - [-] Rust orch Function 이미지 · lab canary/cutover — **won't-do** (agent/mcp Function = **Node/Python 유지** · Eric 2026-11-29 · factory `ba106d9e`)
-- [ ] Function live `check-agent-invoke.sh` / `check-mcp-invoke-dual.sh` canary 창 (**문서 보강 · 실행 범위 밖**)
+- [x] Function live `check-agent-invoke.sh` / `check-mcp-invoke-dual.sh` canary 창 (**문서 보강 · 실행 범위 밖**) — [`service-rust-strangler-lab.md`](deploy/docs/service-rust-strangler-lab.md)
 
 **Strangler 후반 (문서)**
 
@@ -540,7 +541,7 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 **성공 기준**
 
 - **즉시(충족):** subject/envelope/wire 불변 · workspace `cargo test`/`clippy` · platform Deployment Rust cutover(memory/control/compliance 포함) · Object Store 트랙 비포함 · Admin UI/테넌트 createAgent 유지  
-- **후속:** live Pooler/sqlx · Function live canary 문서/실행 — orch Rust Function 이미지/cutover는 **won't-do**
+- **후속:** live Pooler/sqlx · Function live canary **실행** (문서 체크리스트 완료) — orch Rust Function 이미지/cutover는 **won't-do**
 
 ---
 
