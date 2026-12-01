@@ -33,8 +33,12 @@ PY
 (
   cd "$STAGE"
   INCLUDE_NM=0
-  if [[ "${BUILD_INSTALL_DEPS:-0}" == "1" ]] && [[ -f package.json ]] && command -v npm >/dev/null 2>&1; then
+  if [[ "${BUILD_INSTALL_DEPS:-0}" == "1" ]]; then
+    [[ -f package.json ]] || { echo "FAIL: BUILD_INSTALL_DEPS=1 needs package.json" >&2; exit 1; }
+    command -v npm >/dev/null 2>&1 \
+      || { echo "FAIL: npm required (BUILD_INSTALL_DEPS=1). Add node to PATH (e.g. \$HOME/.local/bin) or build via node:22-alpine" >&2; exit 1; }
     npm install --omit=dev --no-audit --no-fund
+    [[ -d node_modules ]] || { echo "FAIL: npm install produced no node_modules" >&2; exit 1; }
     INCLUDE_NM=1
   fi
   rm -f "$OUT"

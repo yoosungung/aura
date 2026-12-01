@@ -83,9 +83,24 @@ if grep -Eq 'type:[[:space:]]*literal' "$PKG"; then
   fail "package.yaml must not use type: literal"
 fi
 grep -q 'build-agent-invoke-archive' "$PKG" || fail "package.yaml must cite build-agent-invoke-archive"
+grep -q 'npm required' "$BUILD" || fail "build script must FAIL when npm missing (no silent sources-only zip)"
+grep -q 'BUILD_INSTALL_DEPS:-full' "$BUILD" || fail "build script default deps must be full"
+
+# npm missing → must fail closed (do not produce a tiny sources-only zip).
+if ! (export PATH="/usr/bin:/bin"; bash "$BUILD") >/tmp/aura-agent-archive-no-npm.out 2>&1; then
+  grep -q 'npm required' /tmp/aura-agent-archive-no-npm.out \
+    || fail "no-npm build must mention 'npm required' (got $(head -c 200 /tmp/aura-agent-archive-no-npm.out))"
+else
+  fail "build must exit non-zero when npm is absent from PATH"
+fi
 
 bash "$BUILD" || fail "build-agent-invoke-archive.sh failed"
 [[ -f "$K8S_DIR/archive.zip" ]] || fail "missing archive.zip after build"
+python3 - "$K8S_DIR/archive.zip" <<'PY' || fail "archive.zip must include node_modules (full/nats deps)"
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+sys.exit(0 if any(n.startswith("node_modules/") for n in z.namelist()) else 1)
+PY
 
 # M3.6: MQT retired → task-bridge (tombstone mqt.yaml keeps topic names for docs greps).
 grep -Eqi 'retired|task-bridge' "$MQT" || fail "mqt.yaml must note M3.6 retirement / task-bridge"

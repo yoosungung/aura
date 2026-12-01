@@ -12,6 +12,12 @@ spec:
   version: 3
   runtime:
     image: ghcr.io/fission/node-env:latest
+    # node-env:latest defaults LOAD_ESM=true; our archives are CJS (`type:commonjs`).
+    container:
+      name: aura-nodejs-async
+      env:
+        - name: LOAD_ESM
+          value: "false"
   builder:
     image: ghcr.io/fission/node-builder:latest
   poolsize: 1

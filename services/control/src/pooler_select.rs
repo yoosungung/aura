@@ -6,20 +6,21 @@ use aura_tenant_tx::SET_TENANT_GUC_SQL;
 use serde_json::{json, Value};
 
 /// source_meta active row — matches `pooler-lookup.js` column list.
-pub const SELECT_SOURCE_META_SQL: &str = "SELECT id, tenant_id, kind, name, version, entrypoint, function, bundle_uri,\
-                checksum, sig_uri, config, runtime, status, created_at\
-           FROM source_meta\
-          WHERE tenant_id = $1::uuid\
-            AND kind = $2 AND name = $3 AND version = $4\
-            AND status = 'active'\
+/// Space before each `\` — Rust line-cont skips next-line indent (else `created_atFROM`).
+pub const SELECT_SOURCE_META_SQL: &str = "SELECT id, tenant_id, kind, name, version, entrypoint, function, bundle_uri, \
+                checksum, sig_uri, config, runtime, status, created_at \
+           FROM source_meta \
+          WHERE tenant_id = $1::uuid \
+            AND kind = $2 AND name = $3 AND version = $4 \
+            AND status = 'active' \
           LIMIT 1";
 
 /// user_meta overlay — matches `pooler-lookup.js`.
-pub const SELECT_USER_META_SQL: &str = "SELECT id, tenant_id, source_meta_id, principal_id, config, secrets_ref, updated_at\
-           FROM user_meta\
-          WHERE tenant_id = $1::uuid\
-            AND source_meta_id = $2::uuid\
-            AND principal_id = $3\
+pub const SELECT_USER_META_SQL: &str = "SELECT id, tenant_id, source_meta_id, principal_id, config, secrets_ref, updated_at \
+           FROM user_meta \
+          WHERE tenant_id = $1::uuid \
+            AND source_meta_id = $2::uuid \
+            AND principal_id = $3 \
           LIMIT 1";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,6 +221,17 @@ mod tests {
         assert!(SELECT_USER_META_SQL.contains("source_meta_id = $2::uuid"));
         assert!(SET_TENANT_GUC_SQL.contains(", true)"));
         assert!(!SET_TENANT_GUC_SQL.contains(", false)"));
+        // Rust `\` line-cont must keep token boundaries (space before `\`).
+        assert!(
+            SELECT_SOURCE_META_SQL.contains("created_at FROM source_meta WHERE"),
+            "source SQL glued tokens: {SELECT_SOURCE_META_SQL}"
+        );
+        assert!(
+            SELECT_USER_META_SQL.contains("updated_at FROM user_meta WHERE"),
+            "user SQL glued tokens: {SELECT_USER_META_SQL}"
+        );
+        assert!(!SELECT_SOURCE_META_SQL.contains("created_atFROM"));
+        assert!(!SELECT_USER_META_SQL.contains("updated_atFROM"));
     }
 
     #[test]

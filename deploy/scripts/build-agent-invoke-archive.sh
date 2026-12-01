@@ -36,18 +36,23 @@ PY
 
 (
   cd "$STAGE"
-  # Default: vendor `nats` only (stream/resolve). full=package.json deps · 0=sources only.
+  # Default: full package.json deps (langchain/zod/pg/nats). `nats`=stream-only · 0=sources only.
   # Package goes to storagesvc (URL), not CRD literal.
+  # npm missing + deps≠0 → FAIL (never silently zip sources-only).
+  DEPS="${BUILD_INSTALL_DEPS:-full}"
   INCLUDE_NM=0
-  if [[ "${BUILD_INSTALL_DEPS:-nats}" != "0" ]] && command -v npm >/dev/null 2>&1; then
-    if [[ "${BUILD_INSTALL_DEPS:-nats}" == "full" ]]; then
-      npm install --omit=dev --no-audit --no-fund
-    else
+  if [[ "$DEPS" != "0" ]]; then
+    command -v npm >/dev/null 2>&1 \
+      || { echo "FAIL: npm required (BUILD_INSTALL_DEPS=$DEPS). Add node to PATH (e.g. \$HOME/.local/bin) or: docker run --rm -v \"\$PWD:/src\" -w /src -e BUILD_INSTALL_DEPS=$DEPS node:22-alpine sh -c 'apk add --no-cache bash zip python3 && bash deploy/scripts/build-agent-invoke-archive.sh'" >&2; exit 1; }
+    if [[ "$DEPS" == "nats" ]]; then
       mv package.json package.full.json
       printf '%s\n' '{"name":"aura-agent-invoke","private":true,"type":"commonjs","main":"index.js","dependencies":{"nats":"^2.29.0"}}' >package.json
       npm install --omit=dev --no-audit --no-fund
       mv package.full.json package.json
+    else
+      npm install --omit=dev --no-audit --no-fund
     fi
+    [[ -d node_modules ]] || { echo "FAIL: npm install produced no node_modules" >&2; exit 1; }
     INCLUDE_NM=1
   fi
   rm -f "$OUT"
