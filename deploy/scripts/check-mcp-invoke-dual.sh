@@ -11,6 +11,7 @@ K8S_MQT="$ROOT/deploy/k8s/mcp-invoke"
 K8S_RPC="$ROOT/deploy/k8s/mcp-invoke-rpc"
 ARCH="$ROOT/ARCHITECTURE.md"
 ROADMAP="$ROOT/ROADMAP.md"
+STRANGLER="$ROOT/deploy/docs/service-rust-strangler-lab.md"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "OK: $*"; }
@@ -139,6 +140,16 @@ grep -Eq '\[x\].*`mcp_invoke`' "$ROADMAP" \
 
 AGENT_DESIGN="$ROOT/services/agent-invoke/DESIGN.md"
 grep -Eq 'mcp-invoke' "$AGENT_DESIGN" || fail "agent-invoke DESIGN must reference mcp-invoke dual"
+
+[[ -f "$STRANGLER" ]] || fail "missing $STRANGLER"
+grep -Eqi 'Function live canary' "$STRANGLER" \
+  || fail "strangler-lab must document Function live canary window"
+grep -q 'check-mcp-invoke-dual.sh' "$STRANGLER" \
+  || fail "strangler-lab Function live canary must cite check-mcp-invoke-dual.sh"
+grep -Eqi '실행 범위 밖|out of scope|not executed' "$STRANGLER" \
+  || fail "strangler-lab must mark live canary execution out of scope"
+grep -Eq '\[x\].*Function live `check-agent-invoke\.sh` / `check-mcp-invoke-dual\.sh`' "$ROADMAP" \
+  || fail "ROADMAP Phase 5 Function live canary docs checkbox must be [x]"
 
 ok "mcp_invoke dual DESIGN + archive + tools/list + shared NATS bridge"
 echo "check-mcp-invoke-dual: PASS"

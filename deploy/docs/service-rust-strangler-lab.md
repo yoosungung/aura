@@ -27,6 +27,25 @@ Object Store Garage→RustFS 어플라이언스는 **별 트랙** ([`object-stor
 
 live NATS/PG/provider assert는 **canary 창에서만** 필수. 즉시 트랙은 Node selftest 패리티 + `cargo test --workspace`.
 
+## Function live canary 창 (문서 · 실행 범위 밖)
+
+Phase 5 `agent_invoke` / `mcp_invoke` **Function 경로**용. Deployment Strangler cutover(Gateway·브리지 등)와 **축 분리**.  
+Rust orch Function 이미지·cutover는 **won't-do**(Node/Python Function 유지 · factory `ba106d9e`). 이 절은 **문서 체크리스트만** — **live canary/cutover 실행은 범위 밖**(ROADMAP 후속 행).
+
+| 층 | 게이트 | 본 티켓 |
+|----|--------|---------|
+| 정적(클러스터 불필요) | `check-agent-invoke.sh` · `check-mcp-invoke-dual.sh` (DESIGN·MQT/tombstone·archive·selftest·Warm 매니페스트) | **필수 · 실행** |
+| live canary 창 | in-cluster NATS consume · `aura.stream.<run_id>` 프레임 · RPC Warm≥2 실측 · (해당 시) PG/`agent_checkpoints` · S3/`GetObject` · provider | **체크리스트만 · 미실행** |
+
+### live 창 체크리스트 (후속 실행 시)
+
+1. `bash deploy/scripts/check-agent-invoke.sh` · `bash deploy/scripts/check-mcp-invoke-dual.sh` 정적 PASS 유지.
+2. task-bridge durable `aura.tasks.agent.invoke` / `aura.tasks.mcp.invoke` consume + done/error 이벤트.
+3. agent: Core `aura.stream.<run_id>` (`run.started`/`token`/`tool.*`/`run.completed`) · mcp: `aura.rpc.mcp.tool` Warm(poolsize·bridge replicas ≥2) 실측.
+4. PG/S3/provider assert는 **의존 트랙 준비 후**만 — live Pooler/sqlx · Object Store 본배선이 선행. 미준비면 창을 열지 않고 후속 경계를 티켓에 명시.
+
+**후속 경계:** Function 경로 live canary/cutover **실행** · live Pooler/S3 · orch Rust Function 이미지(won't-do 유지).
+
 ## 이미지 빌드 (shadow)
 
 ```bash
