@@ -1,5 +1,5 @@
 //! svc-control resolve + admin wire helpers (Phase 3).
-//! Pooler SELECT SQL: [`pooler_select`] (RecordingClient). Live sqlx/DSN = follow-up.
+//! Pooler SELECT SQL: [`pooler_select`] (RecordingClient) · live path [`sqlx_pooler`].
 
 use aura_otel::mask_secrets;
 use aura_tenant_tx::SET_TENANT_GUC_SQL;
@@ -7,7 +7,9 @@ use serde_json::{json, Map, Value};
 use std::cell::Cell;
 use std::collections::HashSet;
 
+pub mod pg_dsn;
 pub mod pooler_select;
+pub mod sqlx_pooler;
 
 #[cfg(test)]
 mod parity_tests;

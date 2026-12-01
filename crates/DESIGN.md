@@ -20,7 +20,7 @@
 | `aura-js-worker` | memory/compliance JetStream pull 워커 (Node `jetstream-worker.js` 패리티) |
 | `services/<name>/` | 플랫폼 서비스 **Rust 루트** (`Cargo.toml`·`src/`) · agent/mcp는 `nodejs/`/`python/` · LLM egress client는 `clients/` |
 
-스택 핀: `tokio` · `async-nats` · `serde`/`serde_json` · `reqwest` · (후속) `axum` · `sqlx`. Object Store RustFS 트랙과 **별개**.
+스택 핀: `tokio` · `async-nats` · `serde`/`serde_json` · `reqwest` · `axum` · `sqlx`(control-resolve Pooler live; memory=후속). Object Store RustFS 트랙과 **별개**.
 
 ---
 

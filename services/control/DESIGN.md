@@ -10,7 +10,7 @@
 **이 문서 범위:** 컨트롤 메타 쓰기 · resolve 읽기 · sync **Deployment** · **관리 HTTP** · **Pooler SELECT lookup** · **control_audit** · 시크릿 마스킹·TTL≤60s·NATS mTLS 가드.  
 NATS 구독은 공용 [`../nats-rpc-bridge/DESIGN.md`](../nats-rpc-bridge/DESIGN.md) (replicas≥2 → Service HTTP).  
 하드코드 런북: [`deploy/docs/memory-control-hardcode.md`](../../deploy/docs/memory-control-hardcode.md).  
-**Non-goals:** tenants/ACL 본구현 · 시크릿 스토어 본구현 · live cert/Garage/Pooler CI · MessageQueueTrigger · 서비스별 `*-rr`.
+**Non-goals:** tenants/ACL 본구현 · 시크릿 스토어 본구현 · live cert/Garage/Pooler **CI 필수** · memory live sqlx(형제 후속) · MessageQueueTrigger · 서비스별 `*-rr`.
 
 ---
 
@@ -23,7 +23,7 @@ NATS 구독은 공용 [`../nats-rpc-bridge/DESIGN.md`](../nats-rpc-bridge/DESIGN
 | PG | **CloudNativePG Pooler** `aura-pg-pooler` · `set_config('app.tenant_id', $1, true)` 매 트랜잭션 |
 | 관리 HTTP | `aura-control-admin` replicas≥2 · Bearer ops · `X-Aura-Tenant-Id` |
 | 이미지 | `aura/control-admin:local` · `aura/control-resolve:local` · Rust distroless · `dev.orbstack.icon` |
-| Rust | `aura-control` · resolve wire + admin parity · `parity_tests.rs` · **`pooler_select`**(SELECT SQL · RecordingClient) · bin lab=`StubPooler` · live sqlx DSN=후속 |
+| Rust | `aura-control` · resolve wire + admin parity · `parity_tests.rs` · **`pooler_select`**(SELECT SQL · RecordingClient) · **`sqlx_pooler`** + `pg_dsn`(Pooler host 가드) · bin: DSN 있으면 sqlx / 없으면 StubPooler |
 | Admin live | **Node** `admin-entrypoint.js` · Pooler DSN · RustFS `getObject`/`presignPut`(SigV4) · image `aura/control-admin:local` · Rust admin HTTP live sqlx/S3=후속 |
 | 금지 | 세션 GUC · resolve 파드→PG 직접(lookup inject만) · plaintext 시크릿 · invoke에 번들/config · RPC에 MQT · 콘텐츠 컬럼 UPDATE |
 
@@ -34,8 +34,9 @@ NATS 구독은 공용 [`../nats-rpc-bridge/DESIGN.md`](../nats-rpc-bridge/DESIGN
 | 파일 | 역할 |
 |------|------|
 | `src/lib.rs` | `validate_resolve_request` · `merge_configs` · `build_resolve_response` · `resolve_with_pooler` |
-| `src/pooler_select.rs` | Node `pooler-lookup.js` SELECT 패리티 · GUC+`source_meta`/`user_meta` · RecordingClient · live sqlx=후속 |
-| `src/bin/aura-control-resolve.rs` | sync HTTP RPC (`/rpc`) · lab StubPooler / `AURA_RESOLVE_STUB_*` |
+| `src/pooler_select.rs` | Node `pooler-lookup.js` SELECT 패리티 · GUC+`source_meta`/`user_meta` · RecordingClient |
+| `src/pg_dsn.rs` · `src/sqlx_pooler.rs` | `AURA_DATABASE_*` Pooler DSN · sqlx tx(GUC+SELECT) · host=`aura-pg-pooler*` |
+| `src/bin/aura-control-resolve.rs` | sync HTTP RPC (`/rpc`) · live sqlx DSN · lab StubPooler / `AURA_RESOLVE_STUB_*` |
 | `admin-entrypoint.js` · `admin-http.js` · `admin-server.js` | **live** `aura-control-admin` (Pooler+RustFS) |
 | `src/main.rs` | Rust admin stub (parity) · live cutover=후속 |
 | `crates/aura-tenant-tx` | `SET_TENANT_GUC_SQL` — `set_config(..., true)` only |

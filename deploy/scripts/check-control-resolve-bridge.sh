@@ -41,6 +41,14 @@ grep -q 'SET_TENANT_GUC_SQL' "$CTRL/src/lib.rs" || fail "control lib must keep S
 grep -q 'FROM source_meta' "$CTRL/src/pooler_select.rs" || fail "pooler_select must SELECT source_meta"
 grep -q 'FROM user_meta' "$CTRL/src/pooler_select.rs" || fail "pooler_select must SELECT user_meta"
 grep -q 'RecordingClient' "$CTRL/src/pooler_select.rs" || fail "pooler_select must keep RecordingClient wire"
+[[ -f "$CTRL/src/pg_dsn.rs" ]] || fail "missing pg_dsn.rs (Pooler DSN)"
+[[ -f "$CTRL/src/sqlx_pooler.rs" ]] || fail "missing sqlx_pooler.rs (live sqlx)"
+grep -q 'aura-pg-pooler' "$CTRL/src/pg_dsn.rs" || fail "pg_dsn must require aura-pg-pooler host"
+grep -q 'resolve_with_sqlx_pool' "$CTRL/src/sqlx_pooler.rs" || fail "sqlx_pooler must expose resolve_with_sqlx_pool"
+grep -q 'sqlx' "$CTRL/Cargo.toml" || fail "aura-control must depend on sqlx"
+grep -Eq 'pooler_dsn_from_env|resolve_with_sqlx_pool' "$CTRL/src/bin/aura-control-resolve.rs" \
+  || fail "resolve bin must wire sqlx DSN path"
+grep -q 'AURA_DATABASE_HOST' "$CTRL/src/pg_dsn.rs" || fail "pg_dsn must read AURA_DATABASE_HOST"
 
 (cd "$ROOT" && cargo test -p aura-control --lib --offline) || fail "aura-control lib tests failed"
 
@@ -50,6 +58,9 @@ KUST="$K8S_DIR/kustomization.yaml"
 [[ -f "$KUST" ]] || fail "missing kustomization.yaml"
 grep -q 'aura/control-resolve' "$DEP" || fail "deployment image aura/control-resolve"
 grep -q 'replicas: 1' "$DEP" || fail "lab replicas must be 1"
+grep -q 'AURA_DATABASE_HOST' "$DEP" || fail "deployment must wire AURA_DATABASE_HOST"
+grep -q 'aura-pg-dsn' "$DEP" || fail "deployment must reference aura-pg-dsn"
+grep -q 'aura-pg-app' "$DEP" || fail "deployment must reference aura-pg-app secret"
 if grep -qE 'function\.yaml|mqt\.yaml|package\.yaml|archive\.zip' "$KUST"; then
   fail "kustomization must not list Fission resources"
 fi
