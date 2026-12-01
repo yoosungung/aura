@@ -1,5 +1,5 @@
 //! memory_capture — inline pipeline (extract → embed → store).
-//! Live Gateway/PG sqlx wiring = canary follow-up; wire envelopes match Deployment.
+//! PG writes go through store/embed modules (`open_pg_client`); no SQL in this file.
 
 use aura_envelope::{Envelope, EnvelopeError};
 use serde_json::{json, Value};

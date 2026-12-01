@@ -1,8 +1,8 @@
 //! svc-memory handlers — Phase 4 Rust cutover.
 //! memory_items / memory_embeddings INSERT/UPSERT live in `store` / `embed`;
 //! consolidate soft_close+insert_promoted in `promote`;
-//! memory_nodes/edges write in `graph`
-//! (RecordingClient / live sqlx follow-up).
+//! memory_nodes/edges write in `graph`.
+//! Live Pooler: [`pg_dsn`] + [`sqlx_client`]; lab without password → RecordingClient.
 
 use aura_tenant_tx::SET_TENANT_GUC_SQL;
 use serde_json::Value;
@@ -12,7 +12,10 @@ pub mod capture;
 pub mod embed;
 pub mod graph;
 pub mod handlers;
+pub mod pg_dsn;
 pub mod promote;
+pub mod s3_env;
+pub mod sqlx_client;
 pub mod store;
 
 #[cfg(test)]

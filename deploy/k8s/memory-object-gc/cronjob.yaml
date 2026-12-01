@@ -36,4 +36,43 @@ spec:
                     configMapKeyRef:
                       name: aura-pg-dsn
                       key: AURA_DATABASE_HOST
-                      optional: true
+                - name: AURA_DATABASE_PORT
+                  valueFrom:
+                    configMapKeyRef:
+                      name: aura-pg-dsn
+                      key: AURA_DATABASE_PORT
+                - name: AURA_DATABASE_NAME
+                  valueFrom:
+                    configMapKeyRef:
+                      name: aura-pg-dsn
+                      key: AURA_DATABASE_NAME
+                - name: AURA_DATABASE_USER
+                  valueFrom:
+                    configMapKeyRef:
+                      name: aura-pg-dsn
+                      key: AURA_DATABASE_USER
+                - name: AURA_DATABASE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: aura-pg-app
+                      key: password
+                - name: AURA_S3_ENDPOINT
+                  valueFrom:
+                    configMapKeyRef:
+                      name: aura-s3
+                      key: AURA_S3_ENDPOINT
+                - name: AURA_S3_REGION
+                  valueFrom:
+                    configMapKeyRef:
+                      name: aura-s3
+                      key: AURA_S3_REGION
+                - name: ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: aura-object-store-creds
+                      key: ACCESS_KEY_ID
+                - name: ACCESS_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: aura-object-store-creds
+                      key: ACCESS_SECRET_KEY
