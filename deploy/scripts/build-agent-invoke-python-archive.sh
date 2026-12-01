@@ -25,28 +25,31 @@ cp "$SRC/requirements.txt" "$STAGE/" 2>/dev/null || true
 # Fission python-fastapi-env entry: handler.main(request) (Function package.functionName).
 (
   cd "$STAGE"
-  # Default: vendor nats-py only (storagesvc URL Package). full=requirements.txt · 0=sources only.
+  # Default: full requirements.txt (langchain*). `nats`=stream-only · 0=sources only.
   # Never pip -t on macOS host — native wheels break in Alpine env (Exec format / libgcc).
-  if [[ "${BUILD_INSTALL_DEPS:-nats}" != "0" ]]; then
-    if [[ "${BUILD_INSTALL_DEPS:-nats}" == "full" ]] && [[ -f requirements.txt ]]; then
-      if ! command -v docker >/dev/null 2>&1; then
-        echo "FAIL: BUILD_INSTALL_DEPS=full needs docker ($ENV_IMG) to vendor musl wheels" >&2
-        exit 1
-      fi
+  # deps≠0 without docker → FAIL (never silently zip sources-only / host wheels).
+  DEPS="${BUILD_INSTALL_DEPS:-full}"
+  if [[ "$DEPS" != "0" ]]; then
+    command -v docker >/dev/null 2>&1 \
+      || { echo "FAIL: docker required (BUILD_INSTALL_DEPS=$DEPS) to vendor musl wheels via $ENV_IMG" >&2; exit 1; }
+    if [[ "$DEPS" == "full" ]]; then
+      [[ -f requirements.txt ]] || { echo "FAIL: BUILD_INSTALL_DEPS=full needs requirements.txt" >&2; exit 1; }
       docker run --rm \
         -v "$STAGE:/stage" \
         --entrypoint sh \
         "$ENV_IMG" \
         -c 'pip install --no-cache-dir -r /stage/requirements.txt -t /stage >/dev/null && find /stage -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null; true'
-    elif command -v docker >/dev/null 2>&1; then
+      [[ -d langchain_core || -d langchain ]] \
+        || { echo "FAIL: full pip install missing langchain_core" >&2; exit 1; }
+    elif [[ "$DEPS" == "nats" ]]; then
       docker run --rm \
         -v "$STAGE:/stage" \
         --entrypoint sh \
         "$ENV_IMG" \
         -c 'pip install --no-cache-dir "nats-py>=2.16,<3" -t /stage >/dev/null'
-    elif command -v pip3 >/dev/null 2>&1; then
-      echo "WARN: no docker — nats-py may be host-native; prefer docker for cluster deploys" >&2
-      pip3 install 'nats-py>=2.16,<3' -t "$STAGE" >/dev/null
+    else
+      echo "FAIL: BUILD_INSTALL_DEPS must be full|nats|0 (got $DEPS)" >&2
+      exit 1
     fi
   fi
   rm -f "$OUT"

@@ -23,7 +23,7 @@ MCP: [`../mcp-invoke/DESIGN.md`](../mcp-invoke/DESIGN.md).
 | Functions | `aura-agent-invoke` (nodejs) · `aura-agent-invoke-py` (python) |
 | 패키징 | archive · `nodejs/` + `python/` |
 | NATS deps | Node=`nats-deps.js` · Python=`nats_deps.py` — resolve/recall/mcp/`publish_stream` (Fission entry에서 connect) |
-| Archive deps | Node 기본 `BUILD_INSTALL_DEPS=full`(langchain/zod/pg/nats) · `npm` 없으면 **FAIL**(sources-only 침묵 zip 금지) · Python 기본 `nats` · apply는 **storagesvc URL** (`apply-product.sh`) |
+| Archive deps | Node/Python 기본 `BUILD_INSTALL_DEPS=full` · Node는 `npm` 없으면 **FAIL** · Python은 docker(musl) 없으면 **FAIL** · apply는 **storagesvc URL** (`apply-product.sh`) |
 | 스트림 dedupe | turn이 이미 `token`/`tool.started`를 내면 handler가 동일 프레임을 재발행하지 않음 (chat-ui concat 방지) |
 | PG | `memory_*` **금지**. 예외=`agent_checkpoints`만 Pooler + `set_config(..., true)` |
 | LLM | `assertFunctionLlmEgress` + LLM Gateway client only (§9.4) |
