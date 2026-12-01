@@ -1,4 +1,4 @@
-//! svc-memory handler guards parity — live PG/S3 skipped (Phase 4).
+//! svc-memory handler guards parity — unit path uses RecordingClient (no live DSN).
 
 use crate::*;
 use serde_json::json;
@@ -166,17 +166,16 @@ fn store_and_recall_helpers() {
 }
 
 #[test]
-fn capture_subjects_and_no_sqlx() {
+fn capture_subjects_and_no_inline_sql() {
     use crate::capture::*;
     assert_eq!(TASK_SUBJECT, "aura.tasks.memory.capture");
     assert_eq!(DONE_SUBJECT, "aura.events.memory.capture.done");
     assert_eq!(ERROR_SUBJECT, "aura.events.memory.capture.error");
-    let manifest = include_str!("../Cargo.toml");
-    assert!(!manifest.contains("sqlx"));
-    assert!(!manifest.contains("postgres"));
+    // capture.rs must not inline SQL; live Pooler lives in sqlx_client/store modules.
     let lib = include_str!("capture.rs");
     assert!(!lib.contains("set_config"));
     assert!(!lib.contains("INSERT INTO"));
+    assert!(!lib.contains("SELECT "));
 }
 
 #[test]

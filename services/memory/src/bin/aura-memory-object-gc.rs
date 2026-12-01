@@ -2,9 +2,14 @@
 
 use aura_memory::batch_payload::build_batch_payload;
 use aura_memory::handlers::handle_object_gc_request;
+use aura_memory::s3_env::s3_env_from_env;
 use chrono::Utc;
 
 fn main() {
+    match s3_env_from_env() {
+        Some(s3) => eprintln!("aura-memory-object-gc: S3 endpoint={}", s3.endpoint),
+        None => eprintln!("aura-memory-object-gc: no AURA_S3_* — lab stub mode"),
+    }
     let tenant_id = std::env::var("TENANT_ID")
         .unwrap_or_else(|_| "00000000-0000-0000-0000-000000000000".into());
     let envelope =

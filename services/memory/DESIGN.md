@@ -7,7 +7,7 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 **이 문서 범위:** `svc-memory` **store**/ **embed** **모듈**(capture in-process) + **recall**(sync Deployment) + **consolidate**/ **ttl**/ **archive**/ **object_gc**(**CronJob one-shot** · `aura/memory-batch` · 상시 Deployment 없음).  
 하드코드 런북: [`deploy/docs/memory-control-hardcode.md`](../../deploy/docs/memory-control-hardcode.md) (`erase≠object_gc`).  
 캡처 통합: [`memory-capture-inline-pipeline.md`](../../deploy/docs/memory-capture-inline-pipeline.md).  
-**Non-goals (본 슬라이스):** LLM extract 본문 · recall query 자동 embed · 파드→Ollama/TEI **직접** · live Gateway HTTP/live Pooler DSN/sqlx 본배선(RecordingClient 단위 경로만 · 벡터는 `embedding[]` 주입) · live 클러스터 apply 필수(정적 게이트만) · `WITH RECURSIVE`.
+**Non-goals (본 슬라이스):** LLM extract 본문 · recall query 자동 embed · 파드→Ollama/TEI **직접** · live Gateway HTTP(벡터는 `embedding[]` 주입) · live 클러스터 smoke를 CI PASS 필수 조건으로 두지 않음 · Object Store 어플라이언스 · `WITH RECURSIVE`.
 
 수치·모델 발명 금지 — 생산 임베딩은 이미 `BAAI/bge-m3:1` 핀. store는 `memory_items` INSERT/UPSERT; embed는 `memory_embeddings` halfvec UPSERT(+ Gateway 벡터/`embedding[]`). 단독 store/embed Deployment **퇴역**.
 
@@ -38,7 +38,7 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 | 본문 | `content` 인라인 **또는** `content_ref`→`metadata.content_ref` (빈 content 허용) |
 | tsv | `content_tsv` GENERATED — INSERT 컬럼 목록에 **넣지 않음** |
 | 멱등 | 동일 `(id, memory_type, created_at)` 재배달 → UPSERT |
-| 클라이언트 | 단위=`RecordingClient` · live Pooler/sqlx=후속 |
+| 클라이언트 | lab=`RecordingClient` · live=`SqlxClient`(`pg_dsn` · `open_pg_client`) |
 | 금지 | stub `SELECT` 쓰기 경로 · capture 파일 내 SQL |
 
 ---
@@ -60,7 +60,7 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 | 쓰기 | `INSERT INTO memory_embeddings … ON CONFLICT (item_id, model_key) DO UPDATE` · `$8::halfvec` |
 | 핀 | `AURA_EMBEDDING_MODEL`/`VERSION`/`DIMS` → `model_key=model:version` (기본 `BAAI/bge-m3:1` · 1024) |
 | 멱등 | 동일 `(item_id, model_key)` 재배달 → UPSERT (row 폭증 없음) |
-| 클라이언트 | 단위=`RecordingClient` · live Pooler/sqlx·Gateway HTTP=후속 |
+| 클라이언트 | lab=`RecordingClient` · live=`SqlxClient` · Gateway HTTP=후속 |
 | 금지 | stub `SELECT` 쓰기 경로 · `short_term` INSERT · capture 파일 내 SQL |
 
 활성 핀·dims 불일치 → 400 `embedding_dims_mismatch`.  
@@ -169,7 +169,7 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 | 사유 | `session_boundary` / `recurrence`(evidence_count **≥ 3**) / `llm_extract` / `operator` |
 | 금지 | `similarity_only` · reason 누락 · 건너뛰기·역방향 · in-place `UPDATE memory_type` |
 | 물리 | `soft_close`(`valid_until`) + `insert_promoted`(`supersedes_id`) — LIST 파티션 · in-place `UPDATE memory_type` 금지 |
-| SQL | `promote_once` — LOAD → `SOFT_CLOSE_SQL` → `INSERT_PROMOTED_SQL` (RecordingClient; live sqlx=후속) |
+| SQL | `promote_once` — LOAD → `SOFT_CLOSE_SQL` → `INSERT_PROMOTED_SQL` (`open_pg_client`) |
 | GUC | `withTenantTx` → `set_config('app.tenant_id', $1, true)` |
 
 입력: §8 + `payload.from_type` · `to_type` · `reason` · `item_id` · `created_at` · (선택) `evidence_count`/`similarity`.  
@@ -214,7 +214,7 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 | 소유 | `svc-memory` `graph` 모듈만 (`memory_nodes`/`memory_edges` INSERT·expire) |
 | SQL | `UPSERT_NODE_SQL` · `INSERT_EDGE_SQL` · `EXPIRE_EDGE_SQL`(`valid_until=now()`) |
 | 추출 | 구조화 `entities[]`/`edges[]` 또는 휴리스틱 `[[Type:Name]]` · `apply_entity_extraction` |
-| 핸들러 | `handle_graph_write_request` → `memory.graph_write.done` · `status: accepted` (RecordingClient; live sqlx=후속) |
+| 핸들러 | `handle_graph_write_request` → `memory.graph_write.done` · `status: accepted` (`open_pg_client`) |
 | walk | 한도 **불변** (depth≤2 · caps · visited) — write가 walk를 바꾸지 않음 |
 
 금지: agent/capture 인라인 SQL · Admin UI · walk 재구현.
@@ -223,8 +223,9 @@ DDL: [`deploy/sql/`](../../deploy/sql/) · 활성 핀: [`deploy/docs/memory-embe
 
 ## 트랜잭션 헬퍼
 
-`aura-tenant-tx` / memory lib — `set_config('app.tenant_id', $1, true)` (sqlx 후속).  
-store·embed·consolidate·graph·**recall** handler는 이 헬퍼만 경유한다(short_term embed skip 제외).
+`aura-tenant-tx` / memory lib — `set_config('app.tenant_id', $1, true)`.  
+store·embed·consolidate·graph는 `with_tenant_tx` + `open_pg_client`(sqlx|RecordingClient).  
+S3: `s3_env` (`AURA_S3_*` · archive/object_gc CronJob 배선; PutObject 본구현은 stub 유지).
 
 ---
 
@@ -239,6 +240,7 @@ bash deploy/scripts/check-memory-consolidate.sh
 bash deploy/scripts/check-memory-graph-write.sh
 bash deploy/scripts/check-memory-archive.sh
 bash deploy/scripts/check-object-store-orphan-gc.sh
+bash deploy/scripts/check-memory-live-pooler-s3.sh
 bash deploy/scripts/check-memory-control-hardcode.sh
 bash deploy/scripts/build-hardcoded-memory-images.sh
 docker build -f services/memory/Dockerfile.capture -t aura/memory-capture:local .

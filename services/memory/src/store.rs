@@ -1,7 +1,7 @@
 //! memory_items INSERT/UPSERT via withTenantTx (ARCHITECTURE §6 · M1).
 //!
-//! Live sqlx Pooler wiring is a follow-up; this module owns the write SQL and
-//! GUC transaction shape. Capture must call here — no SQL in capture.rs.
+//! Live path: [`crate::sqlx_client::SqlxClient`]; lab: [`RecordingClient`].
+//! This module owns the write SQL and GUC transaction shape.
 
 use aura_tenant_tx::{require_tenant_id, SET_TENANT_GUC_SQL};
 use serde_json::{json, Value};

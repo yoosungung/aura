@@ -1,4 +1,5 @@
-//! Domain handlers — store/embed use real INSERT/UPSERT SQL (RecordingClient until live sqlx).
+//! Domain handlers — store/embed/promote/graph use real SQL via open_pg_client
+//! (sqlx Pooler when `AURA_DATABASE_PASSWORD` set; else RecordingClient lab).
 
 use crate::{
     embed::{embed_items, ActivePin},
@@ -6,7 +7,8 @@ use crate::{
     object_gc_batch_key,
     promote::promote_once,
     recall_request_ok, should_skip_object_gc,
-    store::{store_items, RecordingClient, StoreItem},
+    sqlx_client::open_pg_client,
+    store::{store_items, StoreItem},
     ARCHIVE_TASK, CONSOLIDATE_TASK, GRAPH_WRITE_TASK, OBJECT_GC_TASK, TTL_TASK,
 };
 use serde_json::{json, Value};
@@ -27,7 +29,7 @@ fn parse(raw: &[u8]) -> Result<Value, String> {
 }
 
 /// store module boundary (capture calls this; standalone store Deployment retired).
-/// Builds memory_items UPSERT under withTenantTx. Live Pooler DSN = sqlx follow-up.
+/// Builds memory_items UPSERT under withTenantTx (sqlx Pooler or RecordingClient).
 pub fn handle_store_request(raw: &[u8]) -> Result<(u16, String), String> {
     let v = parse(raw)?;
     let tenant = tenant_id(&v);
@@ -85,7 +87,21 @@ pub fn handle_store_request(raw: &[u8]) -> Result<(u16, String), String> {
             }
         }
     }
-    let mut client = RecordingClient::default();
+    let mut client = match open_pg_client() {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok((
+                e.status(),
+                json!({
+                    "type": "memory.stored.error",
+                    "error": e.code(),
+                    "id": event_id,
+                    "tenant_id": tenant
+                })
+                .to_string(),
+            ));
+        }
+    };
     match store_items(&mut client, tenant, &items) {
         Ok(stored) => Ok((
             200,
@@ -115,7 +131,7 @@ pub fn handle_store_request(raw: &[u8]) -> Result<(u16, String), String> {
 }
 
 /// embed module boundary — Gateway vector (`embedding[]`) → memory_embeddings UPSERT.
-/// Live Gateway HTTP / Pooler DSN = follow-up (RecordingClient until sqlx).
+/// Live Gateway HTTP = follow-up; Pooler via open_pg_client.
 pub fn handle_embed_request(raw: &[u8]) -> Result<(u16, String), String> {
     let v = parse(raw)?;
     let tenant = tenant_id(&v);
@@ -159,7 +175,21 @@ pub fn handle_embed_request(raw: &[u8]) -> Result<(u16, String), String> {
         }
     }
     let pin = ActivePin::from_env();
-    let mut client = RecordingClient::default();
+    let mut client = match open_pg_client() {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok((
+                e.status(),
+                json!({
+                    "type": "memory.embedded.error",
+                    "error": e.code(),
+                    "id": event_id,
+                    "tenant_id": tenant
+                })
+                .to_string(),
+            ));
+        }
+    };
     match embed_items(
         &mut client,
         tenant,
@@ -259,7 +289,21 @@ pub fn handle_graph_write_request(raw: &[u8]) -> Result<(u16, String), String> {
         ));
     }
     let payload = v.get("payload").cloned().unwrap_or_else(|| v.clone());
-    let mut client = RecordingClient::default();
+    let mut client = match open_pg_client() {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok((
+                e.status(),
+                json!({
+                    "type": "memory.graph_write.error",
+                    "id": id,
+                    "tenant_id": tenant,
+                    "error": e.code()
+                })
+                .to_string(),
+            ));
+        }
+    };
     match apply_entity_extraction(&mut client, tenant, &payload) {
         Ok(result) => Ok((
             200,
@@ -301,7 +345,21 @@ pub fn handle_consolidate_request(raw: &[u8]) -> Result<(u16, String), String> {
         ));
     }
     let payload = v.get("payload").cloned().unwrap_or(json!({}));
-    let mut client = RecordingClient::default();
+    let mut client = match open_pg_client() {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok((
+                e.status(),
+                json!({
+                    "type": "memory.consolidate.error",
+                    "id": id,
+                    "tenant_id": tenant,
+                    "error": e.code()
+                })
+                .to_string(),
+            ));
+        }
+    };
     match promote_once(&mut client, tenant, &payload) {
         Ok(result) => Ok((
             200,
