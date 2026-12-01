@@ -7,8 +7,8 @@ Wire/DDL 정본: [`svc-control-resolve.md`](svc-control-resolve.md) · [`../sql/
 하드코드: [`memory-control-hardcode.md`](memory-control-hardcode.md).
 
 **이 문서 범위:** NATS Core RR 브리지 **이름표** · Warm **Deployment Service** · stub/injectable 핸들러 경계.  
-Pooler SELECT SQL: [`../../services/control/src/pooler_select.rs`](../../services/control/src/pooler_select.rs) (RecordingClient · Node `pooler-lookup.js` 패리티). lab bin=`StubPooler`. live sqlx DSN=후속. 관리 HTTP: [`admin-ui.md`](admin-ui.md).  
-**Non-goals:** tenants/ACL · 시크릿 스토어 · Streamable HTTP · sandbox/egress · F1 · live Pooler CI 필수 · Fission Function · sqlx DSN connect.
+Pooler SELECT SQL: [`../../services/control/src/pooler_select.rs`](../../services/control/src/pooler_select.rs) (RecordingClient · Node `pooler-lookup.js` 패리티). live: [`sqlx_pooler`](../../services/control/src/sqlx_pooler.rs) + [`pg_dsn`](../../services/control/src/pg_dsn.rs) (`AURA_DATABASE_*` · host Pooler only). lab: 비밀번호 없으면 StubPooler. 관리 HTTP: [`admin-ui.md`](admin-ui.md).  
+**Non-goals:** tenants/ACL · 시크릿 스토어 · Streamable HTTP · sandbox/egress · F1 · live Pooler **CI 필수** · Fission Function · memory live sqlx.
 
 ---
 
@@ -31,7 +31,7 @@ MQT·JetStream lag ScaledObject를 이 응답자에 연결하지 않는다. 매�
 | NATS | `aura-nats-rpc-bridge` · queue `aura-rpc-bridge` · **replicas ≥ 2** |
 | Target | Deployment+Service `aura-control-resolve` · lab `replicas: 1` · ns `aura` |
 | 금지 | MessageQueueTrigger · JetStream lag ScaledObject · Fission Function |
-| PG | **Pooler** `aura-pg-pooler` + `set_config('app.tenant_id', $1, true)` — `pooler_select` SQL · live sqlx=후속 |
+| PG | **Pooler** `aura-pg-pooler` + `set_config('app.tenant_id', $1, true)` — `pooler_select` SQL · live=`sqlx_pooler` (`AURA_DATABASE_*`) |
 
 ---
 

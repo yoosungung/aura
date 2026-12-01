@@ -46,7 +46,8 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-29 | **`memory_embeddings` halfvec 실 UPSERT** — Gateway 벡터 → `halfvec(N)` + `model_key` · `ON CONFLICT (item_id, model_key)` (`embed.rs` · RecordingClient; live Gateway/sqlx=후속) | §6.2.1 · `check-memory-embed.sh` · `services/memory/src/embed.rs` |
 | 2026-11-29 | **consolidate 실 PG 승격 쓰기** — `soft_close`(`valid_until`) + `insert_promoted`(`supersedes_id`) · `promote_once`/`withTenantTx` · RecordingClient; live sqlx=후속 | §5 · [`memory-consolidate-promotion.md`](deploy/docs/memory-consolidate-promotion.md)·`check-memory-consolidate.sh` · `services/memory/src/promote.rs` |
 | 2026-11-29 | **그래프 구축(쓰기)** — `memory_nodes` UPSERT · `memory_edges` INSERT · `valid_until` expire · 엔티티 추출 경로 (`graph.rs` · RecordingClient; live sqlx/LLM=후속). walk 한도 불변 | §1 #5 · §6.2.4 · [`memory-graph-write.md`](deploy/docs/memory-graph-write.md)·`check-memory-graph-write.sh` |
-| 2026-11-29 | **`aura-control-resolve` Pooler SELECT SQL** — Rust Deployment 이미지 유지 · `pooler_select`(GUC+`source_meta`/`user_meta` · RecordingClient · Node `pooler-lookup.js` 패리티) · lab bin StubPooler · **live sqlx DSN=후속** | [`control-resolve-bridge.md`](deploy/docs/control-resolve-bridge.md)·`check-control-resolve-bridge.sh` · `services/control/src/pooler_select.rs` |
+| 2026-11-29 | **`aura-control-resolve` Pooler SELECT SQL** — Rust Deployment 이미지 유지 · `pooler_select`(GUC+`source_meta`/`user_meta` · RecordingClient · Node `pooler-lookup.js` 패리티) · lab bin StubPooler | [`control-resolve-bridge.md`](deploy/docs/control-resolve-bridge.md)·`check-control-resolve-bridge.sh` · `services/control/src/pooler_select.rs` |
+| 2026-12-01 | **sqlx 실배선 · PG live (resolve)** — `pg_dsn`+`sqlx_pooler` · k8s `AURA_DATABASE_*` · host=`aura-pg-pooler*` · lab StubPooler fallback · memory live=후속 | [`control-resolve-bridge.md`](deploy/docs/control-resolve-bridge.md)·`check-control-resolve-bridge.sh` · `services/control/src/{pg_dsn,sqlx_pooler}.rs` |
 | 2026-11-29 | **Gateway live SSE pump + agent→MCP E2E** — soft-skip 폐기 · invoke→tool frames→`run.completed` · `stream_pump_deferred_to_canary`=FAIL · Chat UI 선행 게이트 PASS | [`gateway-agent-invoke-e2e.md`](deploy/docs/gateway-agent-invoke-e2e.md)·`smoke-gateway-agent-invoke.sh` |
 | 2026-11-29 | **createAgent → LLM Gateway(ollama) + MCP tool 스트림** — Node/Python `runTurn` · archive 재빌드 · scaffold weather/naver · lab E2E 경로 | [`agent-invoke-create-agent.md`](deploy/docs/agent-invoke-create-agent.md) · [`services/agent-invoke/`](services/agent-invoke/) |
 | 2026-11-29 | **inflight `release` 본배선** — terminal stream/event + **SSE cancel Drop** → `release_once`(멱등) · live done 구독 병행 | [`gateway-inflight-release.md`](deploy/docs/gateway-inflight-release.md)·`check-gateway-inflight-release.sh` · `services/gateway/` |
@@ -467,16 +468,16 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | Phase 2–5 | **로컬 패리티 완료** (`cargo test` · Gateway **8** · LLM Gateway **11** 등) |
 | Deployment cutover | Gateway · LLM · control-admin · nats-rpc/task-bridge · memory-{capture,recall,batch} · control-resolve · compliance-erase → Rust `:local` · Node RS **desired=0** |
 | Fission Function | 잔여=`agent/mcp-invoke` **Node/Python만** · Rust Function/`custom` 이미지 **미배선** |
-| control resolve/admin | resolve **Rust** · `pooler_select` SQL · StubPooler/RecordingClient · **sqlx DSN=후속** · admin live 경로 있음 |
+| control resolve/admin | resolve **Rust** · `pooler_select` SQL · **sqlx Pooler DSN** · lab StubPooler fallback · admin live 경로 있음 |
 | memory SQL | store/embed/consolidate/graph **실 SQL + RecordingClient** · **live sqlx=후속** |
-| sqlx | Phase 3–5 **후순위**(단위/가드 우선 · live Pooler DSN 본배선 후속) |
-| Strangler 문서 | shadow→canary→cutover→deprecate→롤백 · lab `check-*.sh` · Function live canary **문서 완료** · live **실행**은 후속 |
+| sqlx | Phase 3 resolve **실배선** · Phase 4 memory live Pooler/S3=후속 |
+| Strangler 문서 | shadow→canary→cutover→deprecate→롤백 · lab `check-*.sh` 목록 **보강됨** · Function live canary **문서 완료** · live **실행**은 후속 |
 
 **범위 (포함)**
 
 - [x] `nats-rpc-bridge` · `nats-task-bridge` — 코드 패리티 + **prod cutover** (`:local` Rust ×2 · logo LABEL)
 - [x] Gateway · LLM Gateway — 로컬 패리티(Gateway 8 · LLM 11) + **prod cutover**
-- [x] `svc-control` — resolve/admin **코드 패리티** · control-admin **prod cutover** · resolve SELECT SQL(`pooler_select`) · sqlx DSN=후속
+- [x] `svc-control` — resolve/admin **코드 패리티** · control-admin **prod cutover** · resolve SELECT SQL(`pooler_select`) · sqlx Pooler DSN
 - [x] **`memory_capture` / `svc-memory`** — Rust Deployment + **실 SQL**(store/embed/promote/graph · RecordingClient) · live sqlx/S3=후속
 - [x] `agent_invoke` / `mcp_invoke` **오케스트레이터 rs만** — factory/`createAgent`/워커 Node/Python · Function cutover **미실시**
 
@@ -513,15 +514,15 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 
 - [x] resolve mergeConfigs / validate · `aura-tenant-tx` GUC · secrets 미노출 · **StubPooler**
 - [x] control-admin stub `/v1` · audit mask(`aura-otel`) · distroless
-- [x] lab cutover **control-admin** → `:local` Rust ×2 (StubPooler · logo LABEL · **live Pooler DSN=후속**)
-- [x] `aura-control-resolve` Rust Deployment 이미지 · Pooler SELECT SQL(`pooler_select` · RecordingClient · Node `pooler-lookup.js` 패리티) — live sqlx DSN=후속
-- [ ] sqlx 실배선(후순위) · PG live
+- [x] lab cutover **control-admin** → `:local` Rust ×2 (StubPooler · logo LABEL · admin Node는 live Pooler)
+- [x] `aura-control-resolve` Rust Deployment 이미지 · Pooler SELECT SQL(`pooler_select` · RecordingClient · Node `pooler-lookup.js` 패리티)
+- [x] sqlx 실배선(후순위) · PG live — `pg_dsn`+`sqlx_pooler` · k8s `AURA_DATABASE_*` · lab StubPooler fallback · memory live=형제 후속
 
 **Phase 4 (메모리)** — capture → store/embed/recall → consolidate/ttl/archive/object_gc
 
 - [x] `memory/capture/rs` · `memory/rs` — PG 금지/가드 · candidates envelope · subject/idempotency (**로컬 패리티**)
 - [x] **Rust Deployment 바이너리** — `aura-memory-capture` · `aura-memory-recall` · batch 4종 + cron · 이미지 `aura/memory-{capture,recall,batch}:local` · **Node memory/compliance 핸들러 삭제** · **live sqlx/PG 본배선=후속**(wire stub)
-- [x] **compliance-erase / control-resolve Rust** — `aura-compliance-erase` · `aura-control-resolve` · 이미지 `:local` · OpenBao/Pooler live=후속
+- [x] **compliance-erase / control-resolve Rust** — `aura-compliance-erase` · `aura-control-resolve` · 이미지 `:local` · resolve sqlx Pooler DSN 완료 · OpenBao live=후속
 - [x] **실 SQL (store)** — `memory_items` INSERT/UPSERT (`store.rs` · GUC+ON CONFLICT · live DSN=후속)
 - [x] **실 SQL (embed)** — `memory_embeddings` halfvec UPSERT (`embed.rs` · GUC+ON CONFLICT `(item_id, model_key)` · live DSN=후속)
 - [x] **실 SQL** — graph write + consolidate soft_close+insert **완료** (live sqlx=후속)

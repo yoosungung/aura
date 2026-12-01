@@ -1,5 +1,5 @@
 //! Pooler SELECT for `aura.rpc.control.resolve` (Node `pooler-lookup.js` parity).
-//! Live sqlx / DSN connect = sibling ticket (Phase 3 sqlx 실배선). RecordingClient owns wire shape.
+//! Unit wire: [`RecordingClient`]. Live DSN: [`crate::sqlx_pooler`].
 
 use crate::{build_resolve_response, validate_resolve_request};
 use aura_tenant_tx::SET_TENANT_GUC_SQL;
@@ -153,7 +153,7 @@ pub fn lookup_source_user(
     Ok((Some(source), user))
 }
 
-/// Full resolve via Pooler SELECT SQL (RecordingClient / future sqlx).
+/// Full resolve via Pooler SELECT SQL (RecordingClient unit path).
 pub fn resolve_with_pg_client(
     req: &Value,
     client: &mut dyn PgClient,
