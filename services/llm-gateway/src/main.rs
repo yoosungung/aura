@@ -3,7 +3,7 @@
 
 use aura_llm_gateway::{
     chat_completions, load_providers_file, BillingStore, LlmRateLimiter, ProviderCatalog,
-    DEFAULT_BURST, DEFAULT_RATE_PER_SEC,
+    ResponseCache, DEFAULT_BURST, DEFAULT_CACHE_TTL_MS, DEFAULT_RATE_PER_SEC,
 };
 use axum::extract::State;
 use axum::routing::{get, post};
@@ -16,6 +16,7 @@ struct AppState {
     billing: BillingStore,
     catalog: ProviderCatalog,
     rate: LlmRateLimiter,
+    cache: ResponseCache,
 }
 
 #[tokio::main]
@@ -30,7 +31,7 @@ async fn main() {
         "llm providers loaded"
     );
 
-    let now = Arc::new(|| {
+    let now: Arc<dyn Fn() -> u64 + Send + Sync> = Arc::new(|| {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
@@ -40,7 +41,8 @@ async fn main() {
     let state = Arc::new(AppState {
         billing: BillingStore::default(),
         catalog,
-        rate: LlmRateLimiter::new(DEFAULT_RATE_PER_SEC, DEFAULT_BURST, now),
+        rate: LlmRateLimiter::new(DEFAULT_RATE_PER_SEC, DEFAULT_BURST, Arc::clone(&now)),
+        cache: ResponseCache::new(DEFAULT_CACHE_TTL_MS, Arc::clone(&now)),
     });
 
     let app = Router::new()
@@ -87,6 +89,7 @@ async fn chat(
                 &st.billing,
                 Some(&st.rate),
                 None,
+                Some(&st.cache),
             )
         }
     })
