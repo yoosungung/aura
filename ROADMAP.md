@@ -550,7 +550,7 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 
 ## 미결정
 
-- ~~**메모리 본구현**(store/embed UPSERT · consolidate · graph write)~~ — **완료**(2026-11-29 · RecordingClient) · **잔여=live sqlx/Pooler DSN**
+- ~~**메모리 본구현**(store/embed UPSERT · consolidate · graph write)~~ — **완료**(2026-11-29 · RecordingClient) · ~~live sqlx/Pooler DSN~~ **완료**(2026-12-01 · `SqlxClient` + k8s `AURA_DATABASE_*` · `check-memory-live-pooler-s3.sh`)
 - ~~활성 임베딩 모델·version·dims(N) 실값~~ — **M1 고정** (`BAAI/bge-m3`/`1`/`1024` · [`deploy/docs/memory-embedding-active.md`](deploy/docs/memory-embedding-active.md))
 - ~~Gateway SSE soft-skip / Chat UI 선행~~ — **live SSE PASS**(2026-11-29) · Chat UI prod 셸 착수 완료
 - iterative_scan만으로 충분한지 vs T1/T2 승격 — **M1 픽스처 PASS**(공유+iterative_scan 유지; T1/T2=실패·KPI 시에만)
