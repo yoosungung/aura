@@ -116,6 +116,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-26 | **Agent scaffold = 동일 2-tool agent** — nodejs≡python · `cfg.tools`=`naver_search`+`weather` · MCP 인라인 금지 · `_mcp_tool`/ctx.`mcpTool` mock selftest | [`tenant-bundle-scaffold.md`](deploy/docs/tenant-bundle-scaffold.md) · `scaffolds/agent-*` |
 | 2026-11-27 | **Opik = LLM Agent 관측 후보** — **self-hosted / self-service (in-cluster K8s)** · Comet Cloud SaaS 비채택(현 시점) · OTLP sink · `services/otel`(attribute allowlist)과 **분리** · 스팬 출처 후보=LLM Gateway/`agent_invoke` · Collector live·마일스톤 배정=후속 | §9.2 · 아래 미결정 |
 | 2026-12-02 | **sync RPC 상한 스케일** — Core queue-group 브리지 **in-flight** → KEDA **`metrics-api`** · `min≥2` · Prometheus 불필요 · mcp sync Function은 poolmgr(축 분리) | §3.3·§4.2 · [`services/nats-rpc-bridge/DESIGN.md`](services/nats-rpc-bridge/DESIGN.md) · `check-nats-rpc-bridge-scale.sh` |
+| 2026-12-02 | **LLM Gateway 후속(LiteLLM 대비 흡수)** — (1) **response exact-match cache**(Redis 등 · 동일 요청 재호출 절감) · (2) **테넌트 하드 $ budget**+duration reset(관측→차단). semantic cache·LiteLLM 교체·MCP/A2A 게이트웨이 흡수=비채택 | §9.4 · M5 잔여 · [`services/llm-gateway/DESIGN.md`](services/llm-gateway/DESIGN.md) |
 | (M0) | async 콜드 p95 기입 | M0 잔여 |
 
 ---
@@ -365,12 +366,14 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 
 ## M5 — 엔터프라이즈 경화 (P2 잔여)
 
-**목표**: §9 잔여 — LLM Gateway Fallback/과금 고도화, 테넌트별 Pod 격리 정책, erase 운영화, Account 이전 단계.
+**목표**: §9 잔여 — LLM Gateway Fallback/과금 고도화(+ **response cache** · **하드 $ budget** 잔여), 테넌트별 Pod 격리 정책, erase 운영화, Account 이전 단계.
 
 **작업**
 
 - [x] LLM Gateway Fallback 모델 + 테넌트 과금 대시보드 — [`deploy/docs/llm-gateway-fallback-billing.md`](deploy/docs/llm-gateway-fallback-billing.md) · `check-llm-gateway-fallback-billing.sh` · [`services/llm-gateway/`](services/llm-gateway/)
 - [x] LLM Gateway 콘텐츠 라우터(휴리스틱) — [`deploy/docs/llm-gateway-router.md`](deploy/docs/llm-gateway-router.md) · `check-llm-gateway-router.sh` · `src/router.rs` · `aura-auto` + `X-Aura-Route-Pin`
+- [ ] LLM Gateway **response exact-match cache** — 요청 해시 키 · Redis(또는 동등) · hit 시 공급자 미호출 · `aura.cache` 표식 · semantic cache 비채택 · 계약/와이어 문서=착수 시
+- [ ] LLM Gateway **테넌트 하드 $ budget** — `max_budget`+`budget_duration` · 초과 시 차단(429/402) · usage 집계와 동일 SoR 축 · 플랜/Admin 한도 UI는 후속
 - [x] 고위험 테넌트 전용 RuntimeClass/노드풀 정책 — [`deploy/docs/high-risk-tenant-nodepool.md`](deploy/docs/high-risk-tenant-nodepool.md) · `check-high-risk-tenant-nodepool.sh` · `deploy/k8s/sandbox-egress/runtimeclass-kata.yaml` · `services/sandbox-egress/high-risk-placement.js`
 - [x] DLQ Replay 운영 도구 + 런북 — [`deploy/docs/dlq-replay.md`](deploy/docs/dlq-replay.md) · `check-dlq-replay.sh` · `dlq-replay.sh` · [`services/ops/dlq-replay/`](services/ops/dlq-replay/)
 - [x] 정기 PG 복구 훈련 캘린더 — [`deploy/docs/pg-pitr-drill-calendar.md`](deploy/docs/pg-pitr-drill-calendar.md) · `check-pg-pitr-drill-calendar.sh` · [`services/ops/pitr-drill/calendar.js`](services/ops/pitr-drill/calendar.js) (분기≥1 · 스택변경≤14일 · lab-1이 2026-Q4 시드)

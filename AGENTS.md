@@ -115,6 +115,6 @@ M6 진행: **관리 UI ops-only MVP** · 관리 HTTP · checksum activate · `co
 M6.1 진행: **Admin UI React** · Audit · PG SoR · Phase2 quota 조회·리셋(live NATS RR=후속).  
 **Chat UI:** [`deploy/docs/chat-ui.md`](deploy/docs/chat-ui.md) · `check-chat-ui.sh` · `services/chat-ui` · admin-ui nginx `/chat/`+`/agent/` bake · **live SSE 게이트 PASS** · prod 셸(Settings·active-only picker).  
 **GHCR 이미지:** [`deploy/docs/ghcr-images.md`](deploy/docs/ghcr-images.md) · `check-ghcr-images.sh` · `images.yml` (gateway/llm/bridges/admin/control-resolve/memory-{capture,recall,batch}/compliance-erase · `latest`+`sha-<short>` · keep 3 · 랩 `:local` 유지).  
-다음: async 콜드 p95 · M5 잔여(NATS Account·Opik 후보) · M6 live `aura.rpc.gateway.quota` RR · k8s GHCR 컷오버(`:local`→GHCR) · 잔여 Fission=`agent`+`MCP` Function live canary **실행** · Gateway cancel RPC([`ROADMAP.md`](ROADMAP.md)).
+다음: async 콜드 p95 · M5 잔여(NATS Account·Opik 후보 · **LLM response cache·하드 $ budget**) · M6 live `aura.rpc.gateway.quota` RR · k8s GHCR 컷오버(`:local`→GHCR) · 잔여 Fission=`agent`+`MCP` Function live canary **실행** · Gateway cancel RPC([`ROADMAP.md`](ROADMAP.md)).
 
 요약 계약: NATS 삼원화+DLQ; Fair Queue; LLM Gateway; 샌드박스/mTLS; PG Pooler+HA; GDPR erase; Warm sync SLA; `svc-memory`; 수명 파티션; iterative_scan; edges 가드. NATS Account는 출시 후.
