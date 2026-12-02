@@ -2,6 +2,7 @@
 //! Wire-parity with `bridge.js` — no domain handlers.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,6 +15,7 @@ use tokio::sync::{Mutex, Notify};
 pub const QUEUE_GROUP: &str = "aura-rpc-bridge";
 pub const DEFAULT_FETCH_TIMEOUT_MS: u64 = 25_000;
 pub const DEFAULT_MAX_INFLIGHT: usize = 64;
+pub const DEFAULT_METRICS_ADDR: &str = "0.0.0.0:8080";
 pub const DEFAULT_ROUTER_URL: &str = "http://router-internal.fission.svc:8889";
 pub const DEFAULT_CONTROL_RESOLVE_URL: &str =
     "http://aura-control-resolve.aura.svc.cluster.local:8080/rpc";
@@ -186,6 +188,44 @@ impl InflightGate {
             n.notify_one();
         }
     }
+}
+
+/// KEDA `metrics-api` JSON body (`valueLocation: inflight`).
+pub fn metrics_json(gate: &InflightGate) -> String {
+    serde_json::json!({
+        "inflight": gate.active(),
+        "max_inflight": gate.max(),
+    })
+    .to_string()
+}
+
+/// Serve `GET /metrics/json` for KEDA metrics-api (ARCHITECTURE §4.2).
+pub async fn serve_metrics(gate: Arc<InflightGate>, addr: SocketAddr) -> Result<(), String> {
+    use axum::routing::get;
+    use axum::Router;
+
+    let app = Router::new().route(
+        "/metrics/json",
+        get({
+            let gate = gate.clone();
+            move || {
+                let gate = gate.clone();
+                async move {
+                    (
+                        [(axum::http::header::CONTENT_TYPE, "application/json")],
+                        metrics_json(&gate),
+                    )
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|e| e.to_string())?;
+    tracing::info!(%addr, "nats-rpc-bridge metrics listen");
+    axum::serve(listener, app)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone)]
@@ -375,6 +415,7 @@ pub async fn run_bridge(
     queue: &str,
     max_inflight: usize,
     fetch_timeout_ms: u64,
+    metrics_addr: Option<SocketAddr>,
 ) -> Result<(), String> {
     let opts = aura_nats::connect_options_insecure_for_lab();
     let client = aura_nats::connect(nats_url, opts)
@@ -382,6 +423,15 @@ pub async fn run_bridge(
         .map_err(|e| e.to_string())?;
     let http = reqwest::Client::new();
     let gate = Arc::new(InflightGate::new(max_inflight));
+
+    if let Some(addr) = metrics_addr {
+        let g = gate.clone();
+        tokio::spawn(async move {
+            if let Err(e) = serve_metrics(g, addr).await {
+                tracing::error!(error = %e, "metrics server failed");
+            }
+        });
+    }
 
     for subject in subjects() {
         let mut sub = client
@@ -592,5 +642,37 @@ mod tests {
         gate.release().await;
         gate.release().await;
         assert_eq!(gate.active(), 0);
+    }
+
+    #[test]
+    fn metrics_json_exposes_inflight_for_keda() {
+        let gate = InflightGate::new(64);
+        let v: Value = serde_json::from_str(&metrics_json(&gate)).unwrap();
+        assert_eq!(v["inflight"], 0);
+        assert_eq!(v["max_inflight"], 64);
+    }
+
+    #[tokio::test]
+    async fn metrics_http_serves_json() {
+        let gate = Arc::new(InflightGate::new(8));
+        gate.acquire().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let g = gate.clone();
+        tokio::spawn(async move {
+            let _ = serve_metrics(g, addr).await;
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let body = reqwest::get(format!("http://{addr}/metrics/json"))
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["inflight"], 1);
+        assert_eq!(v["max_inflight"], 8);
+        gate.release().await;
     }
 }

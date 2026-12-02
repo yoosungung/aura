@@ -28,7 +28,7 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
 | `deploy/k8s/` | **제품** 매니페스트 (NATS base · PG · memory/agent/mcp/gateway …) — 프로덕션 후보 | `deploy/k8s/` |
 | `deploy/k8s/base/` | NATS JetStream Kustomize | `deploy/k8s/base/` |
 | `deploy/k8s/runtime-envs/` | Fission 런타임×계급 공용 Environment — `aura-nodejs-async|sync` · `aura-python-async|sync` (후속 custom) | `deploy/k8s/runtime-envs/` |
-| `deploy/k8s/nats-rpc-bridge/` | 공용 NATS Core RR→Fission Router 브리지 (`aura-nats-rpc-bridge` replicas≥2 · **ns `aura`** · deps 포함 이미지) | `deploy/k8s/nats-rpc-bridge/` |
+| `deploy/k8s/nats-rpc-bridge/` | 공용 NATS Core RR→Fission Router 브리지 (`aura-nats-rpc-bridge` replicas≥2 · **in-flight** KEDA `metrics-api` · **ns `aura`** · deps 포함 이미지) | `deploy/k8s/nats-rpc-bridge/` |
 | `deploy/k8s/nats-task-bridge/` | agent/mcp async JetStream→Router 브리지 (`aura-nats-task-bridge` · runtime→Function · **ns `aura`**) | `deploy/k8s/nats-task-bridge/` |
 | `services/nats-rpc-bridge/` | RPC 브리지 DESIGN + Rust (`aura-nats-rpc-bridge` · 중계만 · handler 금지 · recall/resolve Service HTTP) | `services/nats-rpc-bridge/` |
 | `services/nats-task-bridge/` | task 브리지 DESIGN + Rust (`aura-nats-task-bridge` · 중계만 · handler 금지 · agent/mcp) | `services/nats-task-bridge/` |

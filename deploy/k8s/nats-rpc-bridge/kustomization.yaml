@@ -3,4 +3,6 @@ kind: Kustomization
 namespace: aura
 resources:
   - deployment.yaml
+  - service.yaml
+  - scaledobject.yaml
   # ConfigMap aura-nats-rpc-bridge-app is applied by apply-product.sh from services/nats-rpc-bridge.

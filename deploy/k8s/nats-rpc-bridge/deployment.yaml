@@ -28,6 +28,9 @@ spec:
         - name: bridge
           image: aura/nats-rpc-bridge:local
           imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 8080
           env:
             - name: NATS_URL
               value: nats://nats.aura.svc.cluster.local:4222
@@ -42,6 +45,9 @@ spec:
             # Hang isolation: abort fetch before Function timeout (30s).
             - name: RPC_FETCH_TIMEOUT_MS
               value: "25000"
+            # KEDA metrics-api (ARCHITECTURE §4.2).
+            - name: METRICS_ADDR
+              value: "0.0.0.0:8080"
           resources:
             requests:
               cpu: 25m

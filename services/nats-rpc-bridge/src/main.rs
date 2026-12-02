@@ -1,9 +1,11 @@
 //! aura-nats-rpc-bridge (Rust) — same queue-group / subjects / env as Node bridge.
 
 use std::env;
+use std::net::SocketAddr;
 
 use aura_nats_rpc_bridge::{
-    run_bridge, DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_MAX_INFLIGHT, DEFAULT_ROUTER_URL, QUEUE_GROUP,
+    run_bridge, DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_MAX_INFLIGHT, DEFAULT_METRICS_ADDR,
+    DEFAULT_ROUTER_URL, QUEUE_GROUP,
 };
 
 #[tokio::main]
@@ -20,6 +22,15 @@ async fn main() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(DEFAULT_FETCH_TIMEOUT_MS);
+    let metrics_raw =
+        env::var("METRICS_ADDR").unwrap_or_else(|_| DEFAULT_METRICS_ADDR.to_string());
+    let metrics_addr: Option<SocketAddr> = match metrics_raw.parse() {
+        Ok(addr) => Some(addr),
+        Err(e) => {
+            eprintln!("nats-rpc-bridge: bad METRICS_ADDR {metrics_raw}: {e}");
+            std::process::exit(1);
+        }
+    };
 
     if let Err(e) = run_bridge(
         &nats_url,
@@ -27,6 +38,7 @@ async fn main() {
         &queue,
         max_inflight,
         fetch_timeout_ms,
+        metrics_addr,
     )
     .await
     {

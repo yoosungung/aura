@@ -85,7 +85,7 @@ Aura의 **컴포넌트 간 계약**과 그 계약을 구현하는 **인터페이
 |----------|------|-----------|-----|
 | **Gateway** | 태스크 **쿼터 검사·resolve `runtime` 스탬프 후** publish; `aura.stream.<run_id>` → 클라이언트 SSE/WS · **ns `aura`** | 상시 ≥2 | 없음(쿼터 상태는 NATS KV 등, §2.2) |
 | **`aura-nats-task-bridge`** | `aura.tasks.agent.invoke` / `mcp.invoke` JetStream pull → `runtime`→Function → Fission Router · resp/error · **ns `aura`** · `TASK_MAX_INFLIGHT`(기본 32, HOL 금지) · **AckWait≥150s** + `working()` heartbeat | Bridge **replicas≥2** · Function KEDA lag · **min=0** | 없음 |
-| **`aura-nats-rpc-bridge`** | `aura.rpc.*` queue-group 구독 → Fission Router HTTP 중계 · **ns `aura`** | 상시 ≥2 | 없음 |
+| **`aura-nats-rpc-bridge`** | `aura.rpc.*` queue-group 구독 → Fission Router/Service HTTP 중계 · in-flight `metrics-api` · **ns `aura`** | 상시 ≥2 · KEDA **metrics-api** 상한 | 없음 |
 | `agent_invoke` | 턴 실행; recall/mcp/resolve RPC; **스트림 프레임 publish**; capture 발행; done/error 이벤트 | **async** task-bridge (0 허용) | 체크포인트만 (**Pooler**) |
 | `mcp_invoke` (task) | 비동기 MCP 작업 | **async** task-bridge (0 허용) | 없음 |
 | `mcp_invoke` (rpc) | `aura.rpc.mcp.tool` → Function `aura-mcp-invoke-rpc` | **sync** poolmgr Warm | 없음 |
@@ -196,7 +196,7 @@ Fission이 KEDA로 수십~수백 파드로 늘 때 각 프로세스가 PG에 붙
 | `aura.rpc.mcp.tool` | `agent_invoke` | 동일 브리지 | Fission `aura-mcp-invoke-rpc` (+py) | bridge ≥2 · sync poolmgr `poolsize ≥ 2` |
 | `aura.rpc.control.resolve` | agent/mcp Function | 동일 브리지 | Deployment Service `aura-control-resolve` | bridge ≥2 · resolve replicas ≥ 2 |
 
-스케일 아웃(상한)은 sync Deployment replicas / mcp poolmgr concurrency·requestsPerPod 및 브리지 HPA로 한다. JetStream lag scaler를 RPC 경로에 연결하지 않는다. 매니페스트: [`deploy/k8s/nats-rpc-bridge/`](deploy/k8s/nats-rpc-bridge/) · [`deploy/k8s/runtime-envs/`](deploy/k8s/runtime-envs/) · hardcode [`deploy/docs/memory-control-hardcode.md`](deploy/docs/memory-control-hardcode.md).
+스케일 아웃(상한): **Core queue-group 구독 Deployment(`aura-nats-rpc-bridge`)만** 프로세스 **in-flight** HTTP → KEDA **`metrics-api`**(Prometheus 불필요 · `minReplicaCount ≥ 2` · 멀티 파드 `aggregateFromKubeServiceEndpoints`+**sum**). sync HTTP 타깃(recall/resolve replicas · mcp poolmgr concurrency·requestsPerPod)은 브리지와 **축 분리**. JetStream lag/`nats-jetstream` ScaledObject·NATS message count를 RPC 경로에 연결하지 않는다. 매니페스트: [`deploy/k8s/nats-rpc-bridge/`](deploy/k8s/nats-rpc-bridge/) · [`deploy/k8s/runtime-envs/`](deploy/k8s/runtime-envs/) · hardcode [`deploy/docs/memory-control-hardcode.md`](deploy/docs/memory-control-hardcode.md).
 
 RPC 타임아웃·페이로드 상한(기본 256KB)은 구현 시 `DESIGN.md`에 수치를 적는다. 초과 본문은 object store `content_ref`만 실는다(제품·스키마: [`deploy/docs/object-store-content-ref.md`](deploy/docs/object-store-content-ref.md)).
 
@@ -258,8 +258,9 @@ task-bridge·프레임·RPC 순서 고정: [`deploy/docs/nats-task-bridge.md`](d
 - **대상**: §3.3 `aura.rpc.*` (memory recall, mcp tool, control resolve).
 - **NATS 구독**: Deployment **`aura-nats-rpc-bridge`** (replicas ≥ 2, queue-group `aura-rpc-bridge`). subject(+`runtime`)→Function 매핑 후 **Fission Router만** 호출·`msg.respond` 중계. **브리지 내부에서 도메인 handler 실행 금지.**
 - **실행**: nodejs/python Sync Function은 런타임별 Environment **`aura-*-sync`** · executor **`poolmgr`** · **`poolsize ≥ 2`**. `runtime=custom`은 container executor · **`MinScale≥2`**. sync `newdeploy` MinScale 상주·서비스별 `*-rr` **금지**.
-- **MQT·JetStream lag scaler 사용 금지** (RPC 경로).
-- **이유**: Core RR 메시지는 스트림에 쌓이지 않아 KEDA가 0→1을 트리거할 수 없다 — 브리지와 sync 풀이 상시 Warm.
+- **Core queue-group 상한 스케일**: 브리지가 `GET /metrics/json`으로 **`inflight`**(=`InflightGate`/`RPC_MAX_INFLIGHT` 축)를 노출 → KEDA **`metrics-api`** ScaledObject · **`minReplicaCount ≥ 2`**(scale-to-zero 금지) · 엔드포인트 집계 **sum**. Prometheus/`nats-jetstream` 불필요. **`aura.rpc.mcp.tool`의 Core 컨슈머도 브리지** — mcp sync Function에는 이 ScaledObject를 붙이지 않는다(poolmgr Warm 유지).
+- **MQT·JetStream lag scaler 사용 금지** (RPC 경로). NATS Core에는 message-count 큐가 없다.
+- **이유**: Core RR 메시지는 스트림에 쌓이지 않아 KEDA가 lag로 0→1을 트리거할 수 없다 — 브리지와 sync 풀이 상시 Warm; 상한만 in-flight로 늘린다.
 - **SLA (동기 연쇄)**: recall → resolve → mcp.tool 등 **동기 홉 합** p95 **< 1~2s** (콜드 제외, Warm 전제).
 - **M0 smoke**: `deploy/dev`의 `aura-rpc-smoke-rr` 등은 **dev 하네스만** — 제품 경로에 포함하지 않는다.
 
