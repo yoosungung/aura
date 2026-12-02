@@ -117,6 +117,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-27 | **Opik = LLM Agent 관측 후보** — **self-hosted / self-service (in-cluster K8s)** · Comet Cloud SaaS 비채택(현 시점) · OTLP sink · `services/otel`(attribute allowlist)과 **분리** · 스팬 출처 후보=LLM Gateway/`agent_invoke` · Collector live·마일스톤 배정=후속 | §9.2 · 아래 미결정 |
 | 2026-12-02 | **sync RPC 상한 스케일** — Core queue-group 브리지 **in-flight** → KEDA **`metrics-api`** · `min≥2` · Prometheus 불필요 · mcp sync Function은 poolmgr(축 분리) | §3.3·§4.2 · [`services/nats-rpc-bridge/DESIGN.md`](services/nats-rpc-bridge/DESIGN.md) · `check-nats-rpc-bridge-scale.sh` |
 | 2026-12-02 | **LLM Gateway 후속(LiteLLM 대비 흡수)** — (1) **response exact-match cache**(Redis 등 · 동일 요청 재호출 절감) · (2) **테넌트 하드 $ budget**+duration reset(관측→차단). semantic cache·LiteLLM 교체·MCP/A2A 게이트웨이 흡수=비채택 | §9.4 · M5 잔여 · [`services/llm-gateway/DESIGN.md`](services/llm-gateway/DESIGN.md) |
+| 2026-12-03 | **LLM Gateway exact-match cache M5 고정** — 요청 해시 · lab 프로세스 로컬 TTL · `aura.cache` · 테넌트 스코프 · semantic 비채택 · 공유 KV/Redis=후속 | §9.4 · [`deploy/docs/llm-gateway-cache.md`](deploy/docs/llm-gateway-cache.md)·`check-llm-gateway-cache.sh` · `src/cache.rs` |
 | 2026-12-02 | **LLM 추론 런타임 스케일(방향)** — vLLM · SGLang · ollama 등 **대기 요청수**(waiting/queued)를 KEDA가 보고 스케일. CPU-only·JetStream lag 비채택. 가중치 서빙 제품화는 범위 밖 유지 · 랩/인접 추론 Deployment 시 이 패턴 | §9.4 · 아래 미결정 · 「범위 밖」주석 |
 | (M0) | async 콜드 p95 기입 | M0 잔여 |
 
@@ -373,7 +374,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 
 - [x] LLM Gateway Fallback 모델 + 테넌트 과금 대시보드 — [`deploy/docs/llm-gateway-fallback-billing.md`](deploy/docs/llm-gateway-fallback-billing.md) · `check-llm-gateway-fallback-billing.sh` · [`services/llm-gateway/`](services/llm-gateway/)
 - [x] LLM Gateway 콘텐츠 라우터(휴리스틱) — [`deploy/docs/llm-gateway-router.md`](deploy/docs/llm-gateway-router.md) · `check-llm-gateway-router.sh` · `src/router.rs` · `aura-auto` + `X-Aura-Route-Pin`
-- [ ] LLM Gateway **response exact-match cache** — 요청 해시 키 · Redis(또는 동등) · hit 시 공급자 미호출 · `aura.cache` 표식 · semantic cache 비채택 · 계약/와이어 문서=착수 시
+- [x] LLM Gateway **response exact-match cache** — 요청 해시 키 · lab=프로세스 로컬 TTL · hit 시 공급자 미호출 · `aura.cache` 표식 · semantic cache 비채택 · [`deploy/docs/llm-gateway-cache.md`](deploy/docs/llm-gateway-cache.md) · `check-llm-gateway-cache.sh` · `src/cache.rs` (공유 KV/Redis 백엔드=후속)
 - [ ] LLM Gateway **테넌트 하드 $ budget** — `max_budget`+`budget_duration` · 초과 시 차단(429/402) · usage 집계와 동일 SoR 축 · 플랜/Admin 한도 UI는 후속
 - [x] 고위험 테넌트 전용 RuntimeClass/노드풀 정책 — [`deploy/docs/high-risk-tenant-nodepool.md`](deploy/docs/high-risk-tenant-nodepool.md) · `check-high-risk-tenant-nodepool.sh` · `deploy/k8s/sandbox-egress/runtimeclass-kata.yaml` · `services/sandbox-egress/high-risk-placement.js`
 - [x] DLQ Replay 운영 도구 + 런북 — [`deploy/docs/dlq-replay.md`](deploy/docs/dlq-replay.md) · `check-dlq-replay.sh` · `dlq-replay.sh` · [`services/ops/dlq-replay/`](services/ops/dlq-replay/)

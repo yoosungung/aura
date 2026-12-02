@@ -1,9 +1,11 @@
 //! LLM Gateway core — aura-auto router + ordered Fallback + billing stub (Phase 2B).
 //! `client.js` / `client.py` remain the Function egress clients (non-goals for Rust).
 
+mod cache;
 mod providers;
 mod router;
 
+pub use cache::{exact_match_cache_key, ResponseCache, DEFAULT_CACHE_TTL_MS};
 pub use providers::{load_providers_file, load_providers_json, OpenAiCompatProvider, ProviderCatalog};
 pub use router::*;
 
@@ -303,6 +305,7 @@ pub fn chat_completions(
     billing: &BillingStore,
     rate_limiter: Option<&LlmRateLimiter>,
     circuit: Option<&CircuitBreaker>,
+    cache: Option<&ResponseCache>,
 ) -> ChatResult {
     if tenant_id.is_empty() {
         return ChatResult {
@@ -352,6 +355,16 @@ pub fn chat_completions(
     } else {
         requested.to_string()
     };
+
+    let cache_key = exact_match_cache_key(tenant_id, &model, &messages, body);
+    if let Some(c) = cache {
+        if let Some(cached) = c.get(&cache_key) {
+            return ChatResult {
+                status: 200,
+                body: cache::mark_cache(cached, true, &cache_key),
+            };
+        }
+    }
 
     let mut attempts = Vec::new();
     let mut last_err: Option<(String, String)> = None;
@@ -436,6 +449,10 @@ pub fn chat_completions(
                         "pin": r.pin,
                     });
                 }
+                if let Some(c) = cache {
+                    out = cache::mark_cache(out, false, &cache_key);
+                    c.put(&cache_key, &out);
+                }
                 return ChatResult {
                     status: 200,
                     body: out,
@@ -493,7 +510,7 @@ pub fn chat_completions_stub(
             }) as Box<dyn ChatProvider>
         })
         .collect();
-    chat_completions(tenant_id, body, pin, tiers, &boxed, billing, None, None)
+    chat_completions(tenant_id, body, pin, tiers, &boxed, billing, None, None, None)
 }
 
 /// Legacy metadata used by main/Dockerfile smoke path.
