@@ -22,7 +22,7 @@ agent/mcp async: [`k8s/nats-task-bridge`](k8s/nats-task-bridge/) → Router (`ru
 | Kubernetes | ≥ 1.32 (Fission 1.27) |
 | Helm | v3+ (`kubectl` 포함) |
 | 클러스터 권한 | cluster-admin (CRD·NS 생성) |
-| 핀 버전 | NATS image `nats:2.10-alpine` · KEDA chart `2.20.2` · Fission `1.27.0` |
+| 핀 버전 | NATS image `nats:2.15.2-alpine` · KEDA chart `2.20.2` · Fission `1.27.0` |
 | 시크릿 | 랩 `secrets_ref`=K8s Secret([`docs/secrets-k8s-ref.md`](docs/secrets-k8s-ref.md)) · **etcd encryption at rest** 켜기(운영) |
 
 KEDA는 Fission 1.27이 빌드·검증한 **2.20.x**를 쓴다(2.21로 올리지 말 것).  
