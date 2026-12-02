@@ -117,6 +117,7 @@ Aura **Agent + MCP Serverless Runtime** 수행 계획. 계약 정본은 [ARCHITE
 | 2026-11-27 | **Opik = LLM Agent 관측 후보** — **self-hosted / self-service (in-cluster K8s)** · Comet Cloud SaaS 비채택(현 시점) · OTLP sink · `services/otel`(attribute allowlist)과 **분리** · 스팬 출처 후보=LLM Gateway/`agent_invoke` · Collector live·마일스톤 배정=후속 | §9.2 · 아래 미결정 |
 | 2026-12-02 | **sync RPC 상한 스케일** — Core queue-group 브리지 **in-flight** → KEDA **`metrics-api`** · `min≥2` · Prometheus 불필요 · mcp sync Function은 poolmgr(축 분리) | §3.3·§4.2 · [`services/nats-rpc-bridge/DESIGN.md`](services/nats-rpc-bridge/DESIGN.md) · `check-nats-rpc-bridge-scale.sh` |
 | 2026-12-02 | **LLM Gateway 후속(LiteLLM 대비 흡수)** — (1) **response exact-match cache**(Redis 등 · 동일 요청 재호출 절감) · (2) **테넌트 하드 $ budget**+duration reset(관측→차단). semantic cache·LiteLLM 교체·MCP/A2A 게이트웨이 흡수=비채택 | §9.4 · M5 잔여 · [`services/llm-gateway/DESIGN.md`](services/llm-gateway/DESIGN.md) |
+| 2026-12-02 | **LLM 추론 런타임 스케일(방향)** — vLLM · SGLang · ollama 등 **대기 요청수**(waiting/queued)를 KEDA가 보고 스케일. CPU-only·JetStream lag 비채택. 가중치 서빙 제품화는 범위 밖 유지 · 랩/인접 추론 Deployment 시 이 패턴 | §9.4 · 아래 미결정 · 「범위 밖」주석 |
 | (M0) | async 콜드 p95 기입 | M0 잔여 |
 
 ---
@@ -573,10 +574,11 @@ Strangler lab: [`deploy/docs/service-rust-strangler-lab.md`](deploy/docs/service
 - **온디맨드 memory tool** — 턴 시작 inject(요약 슬롯)만 존재. Agent가 유형별 재질의·item 상세를 tool로 보는 경로 미정. 후보: 플랫폼 내장/서명 MCP → NATS `aura.rpc.memory.recall` 재호출 또는 `memory.get`(예산·원문 덤프 금지는 inject와 동일) · **테넌트 번들/MCP의 PG 직접 SELECT 금지** · `mcp_invoke` PG 금지 유지. 마일스톤 배정=후속(M3.5+/M4 후보)
 - ~~외부 RAG를 플랫폼 엔진으로 내장할지~~ — **고정(2026-11-29):** 외부 RAG=제3자 MCP 다수 옵트인 · 카탈로그 [`external_rags/`](external_rags/) · 계약 [`deploy/docs/external-rag-mcp.md`](deploy/docs/external-rag-mcp.md) · recall 비대체
 - **Opik (LLM Agent 관측)** — **self-hosted/self-service in-cluster K8s** 후보(2026-11-27). OTLP sink · `services/otel` attribute 정책과 분리 · 스팬=LLM Gateway/`agent_invoke` · prompt/PII redaction·Egress·테넌트 매핑·Collector live·마일스톤=미정. Comet Cloud SaaS 비채택(현 시점)
+- **LLM 추론 런타임 KEDA 스케일** — **방향 고정(2026-12-02):** vLLM · SGLang · ollama 등 엔진의 **대기 요청수**(waiting/queued request count · 예: vLLM `num_requests_waiting`)를 KEDA 트리거로 상한 스케일. 노출은 엔진 메트릭/HTTP → KEDA `prometheus` 또는 `metrics-api`(엔진별). **비채택:** CPU-only를 1순위 · JetStream lag로 추론 파드 깨우기. Aura가 가중치 서빙을 제품으로 가져오지는 않음(「범위 밖」) — 랩·인접 추론 Deployment를 둘 때의 **스케일 계약**만 ROADMAP에 고정. 마일스톤·매니페스트·체크=후속 착수 시.
 
 ---
 
 ## 범위 밖 (초기)
 
-LLM **가중치** 서빙/vLLM, 헬프데스크 FSM/옴니채널, path-graph/VFS 통째 이식. (Chat UI 제품 SPA=`deploy/docs/chat-ui.md` · Admin Chat 탭은 계속 비채택)  
+LLM **가중치** 서빙/vLLM·SGLang 등 **엔진 제품화·운영 SoR** (Aura Function은 LLM Gateway만 호출). 다만 랩/인접으로 추론 Deployment를 둘 때의 스케일 = **KEDA + 대기 요청수**(위 미결정). 헬프데스크 FSM/옴니채널, path-graph/VFS 통째 이식. (Chat UI 제품 SPA=`deploy/docs/chat-ui.md` · Admin Chat 탭은 계속 비채택)  
 범위 **안**: LLM Gateway, Parquet 아카이브, 샌드박스, mTLS, DLQ, PG HA, GDPR erase.
